@@ -10,6 +10,7 @@ from .modules.admin.router import router as admin_router
 from .modules.adminpanel.router import router as adminpanel_router
 from .modules.auth.router import router as auth_router
 from .modules.ideas.router import router as ideas_router
+from .modules.ratings.router import router as ratings_router
 from .modules.sync.router import router as sync_router
 from .modules.trips.router import router as trips_router
 
@@ -31,6 +32,7 @@ async def health() -> dict:
 app.include_router(auth_router)
 app.include_router(trips_router)
 app.include_router(ideas_router)
+app.include_router(ratings_router)
 app.include_router(sync_router)
 app.include_router(admin_router)
 app.include_router(adminpanel_router)
