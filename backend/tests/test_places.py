@@ -33,10 +33,12 @@ def _poi(headers, trip, name="Colosseum", category="sight"):
         json={
             "name": name,
             "category": category,
+            "country": "IT",
+            "city": "Rom",
             "address": "Piazza del Colosseo",
             "latitude": 41.89,
             "longitude": 12.49,
-            "trip_id": trip["id"],
+            "trip_ids": [trip["id"]],
         },
         headers=headers,
     )
@@ -50,11 +52,21 @@ def test_poi_crud_and_stable_id(fake_db, monkeypatch):
     assert poi["type"] == "poi"
     got = client.get(f"/v1/pois/{poi['id']}", headers=headers).json()
     assert got["name"] == "Colosseum"
-    updated = client.patch(f"/v1/pois/{poi['id']}", json={"notes": "Tickets vorab"}, headers=headers)
+    updated = client.patch(
+        f"/v1/pois/{poi['id']}",
+        json={"visited": True, "details": {"photo_spot": True}},
+        headers=headers,
+    )
     assert updated.status_code == 200
-    assert updated.json()["notes"] == "Tickets vorab"
-    listed = client.get("/v1/pois", params={"trip_id": trip["id"]}, headers=headers).json()
+    assert updated.json()["visited"] is True
+    assert updated.json()["details"]["photo_spot"] is True
+    note = client.post(f"/v1/pois/{poi['id']}/notes", json={"text": "Tickets vorab"}, headers=headers)
+    assert note.json()["notes"][0]["text"] == "Tickets vorab"
+    assert note.json()["notes"][0]["created_at"]
+    listed = client.get("/v1/pois", params={"trip_id": trip["id"], "visited": True}, headers=headers).json()
     assert len(listed) == 1
+    all_pois = client.get("/v1/pois", headers=headers).json()
+    assert len(all_pois) == 1
 
 
 def test_stay_with_expense_link(fake_db, monkeypatch):

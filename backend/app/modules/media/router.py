@@ -25,6 +25,7 @@ async def upload_media(
     file: UploadFile,
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
+    poi_id: str | None = None,
 ) -> Media:
     trip = await trips_service.get_trip_or_404(trip_id, instance_id)
     role = await trips_service.trip_role(user, trip)
@@ -55,6 +56,13 @@ async def upload_media(
         "created_at": trips_service.utcnow(),
     }
     await couch.db.put_doc(settings.couchdb_db, media)
+    if poi_id:
+        pois = await couch.db.find_docs(settings.couchdb_db, {"type": "poi", "_id": poi_id})
+        if pois and pois[0].get("instance_id") == instance_id:
+            photos = list(pois[0].get("photos") or [])
+            photos.append(media["_id"])
+            pois[0]["photos"] = photos
+            await couch.db.put_doc(settings.couchdb_db, pois[0])
     await trips_service.log_audit(instance_id, user.id, "media.uploaded", media["_id"], {"kind": kind.value})
     return Media(**trips_service.doc_to_model(media, Media))
 
