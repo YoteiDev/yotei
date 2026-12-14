@@ -60,9 +60,38 @@ async def create_trip(
 async def list_trips(
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
+    phase: TripPhase | None = None,
 ) -> list[Trip]:
     trips = await couch.db.find_docs(settings.couchdb_db, {"type": "trip", "instance_id": instance_id})
+    if phase:
+        trips = [t for t in trips if t.get("phase") == phase.value]
     return [Trip(**service.doc_to_model(t, Trip)) for t in trips]
+
+
+@router.get("/active", response_model=dict)
+async def get_active_trip(
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> dict:
+    trip = await service.active_trip(instance_id, date.today())
+    if not trip:
+        return {"trip": None}
+    return {"trip": Trip(**service.doc_to_model(trip, Trip))}
+
+
+@router.get("/{trip_id}/overview")
+async def get_trip_overview(
+    trip_id: str,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> dict:
+    overview = await service.trip_overview(instance_id, trip_id, date.today())
+    return {
+        "trip": Trip(**service.doc_to_model(overview["trip"], Trip)),
+        "phase_suggestion": overview["phase_suggestion"],
+        "participants": overview["participants"],
+        "counts": overview["counts"],
+    }
 
 
 @router.get("/{trip_id}", response_model=Trip)
