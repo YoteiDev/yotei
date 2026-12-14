@@ -56,6 +56,7 @@ async def compute_summary(instance_id: str, trip_id: str, default_currency: str 
 
     totals: dict[str, int] = defaultdict(int)
     totals_default: dict[str, int] = defaultdict(int)
+    totals_by_category: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     paid: dict[tuple[str, str], int] = defaultdict(int)
     owed: dict[tuple[str, str], int] = defaultdict(int)
     expense_by_id = {e["_id"]: e for e in included}
@@ -65,6 +66,8 @@ async def compute_summary(instance_id: str, trip_id: str, default_currency: str 
     for e in included:
         expense_total = sum(i["amount"] for i in items_by_expense[e["_id"]])
         totals[e["currency"]] += expense_total
+        category = e.get("category") or "uncategorized"
+        totals_by_category[category][e["currency"]] += expense_total
         rate = e.get("exchange_rate") or 1.0
         totals_default[default_currency] += round(expense_total * rate)
         paid[(e["payer_id"], e["currency"])] += expense_total
@@ -108,6 +111,7 @@ async def compute_summary(instance_id: str, trip_id: str, default_currency: str 
         "default_currency": default_currency,
         "totals": dict(totals),
         "totals_default": dict(totals_default),
+        "totals_by_category": {k: dict(v) for k, v in totals_by_category.items()},
         "balances": balances,
         "suggested_settlements": suggested,
     }
@@ -171,6 +175,8 @@ async def create_expense(trip: dict, payload, user: User) -> dict:
         "exchange_rate": payload.exchange_rate,
         "status": payload.status.value,
         "reverses": None,
+        "category": payload.category,
+        "labels": payload.labels,
         "created_by": user.id,
         "created_at": trips_service.utcnow(),
     }

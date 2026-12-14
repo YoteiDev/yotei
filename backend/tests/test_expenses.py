@@ -267,3 +267,52 @@ def test_fx_conversion_in_summary(fake_db, monkeypatch):
     assert summary["totals"] == {"USD": 1000}
     assert summary["totals_default"] == {"EUR": 900}
     assert summary["default_currency"] == "EUR"
+
+
+def test_category_and_labels_stored_and_filterable(fake_db, monkeypatch):
+    _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
+    client.post(
+        f"/v1/trips/{trip['id']}/expenses",
+        json={
+            "title": "Pizza",
+            "currency": "EUR",
+            "payer_id": admin_id,
+            "status": "booked",
+            "category": "restaurant",
+            "labels": ["abendessen", "gruppe"],
+        },
+        headers=headers,
+    )
+    _add_expense(headers, trip, payer=admin_id, amount=2000)
+    all_exp = client.get(f"/v1/trips/{trip['id']}/expenses", headers=headers).json()
+    assert len(all_exp) == 2
+    assert all_exp[0]["category"] == "restaurant"
+    assert all_exp[0]["labels"] == ["abendessen", "gruppe"]
+    filtered = client.get(
+        f"/v1/trips/{trip['id']}/expenses", params={"category": "restaurant"}, headers=headers
+    ).json()
+    assert len(filtered) == 1 and filtered[0]["title"] == "Pizza"
+    by_label = client.get(
+        f"/v1/trips/{trip['id']}/expenses", params={"label": "gruppe"}, headers=headers
+    ).json()
+    assert len(by_label) == 1
+    cats = client.get("/v1/expenses/categories", headers=headers).json()
+    assert "restaurant" in cats["default"]
+    assert cats["used"] == ["restaurant"]
+
+
+def test_summary_groups_by_category(fake_db, monkeypatch):
+    _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
+    for title, category, amount in [("Pizza", "restaurant", 2000), ("Hotel", "hotel", 5000)]:
+        exp = client.post(
+            f"/v1/trips/{trip['id']}/expenses",
+            json={"title": title, "currency": "EUR", "payer_id": admin_id, "status": "booked", "category": category},
+            headers=headers,
+        ).json()
+        client.post(
+            f"/v1/expenses/{exp['id']}/items",
+            json={"label": title, "amount": amount, "consumers": [{"user_id": admin_id, "share": 1.0}]},
+            headers=headers,
+        )
+    summary = client.get(f"/v1/trips/{trip['id']}/expenses/summary", headers=headers).json()
+    assert summary["totals_by_category"] == {"restaurant": {"EUR": 2000}, "hotel": {"EUR": 5000}}
