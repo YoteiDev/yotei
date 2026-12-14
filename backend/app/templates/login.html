@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yotei Admin — Login</title>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
+</head>
+<body class="d-flex flex-column">
+  <div class="page page-center">
+    <div class="container container-tight py-4">
+      <div class="card card-md">
+        <div class="card-body">
+          <h2 class="h2 text-center mb-4">Yotei Admin</h2>
+          <form method="post" action="/admin/login">
+            <div class="mb-3">
+              <label class="form-label">E-Mail</label>
+              <input type="email" name="email" class="form-control" required autofocus>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Passwort</label>
+              <input type="password" name="password" class="form-control" required>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">Anmelden</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

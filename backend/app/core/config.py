@@ -10,7 +10,10 @@ class Settings(BaseSettings):
     couchdb_password: str = "changeme"
     couchdb_db: str = "yotei"
     secret_key: str = "dev-only-change-me"
-    dev_insecure_auth: bool = True
+    bootstrap_token: str = ""
+    access_token_expire_minutes: int = 720
+    default_instance: str = "default"
+    dev_insecure_auth: bool = False
 
 
 settings = Settings()

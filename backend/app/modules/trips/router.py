@@ -2,8 +2,8 @@ import uuid
 
 from fastapi import APIRouter, Depends
 
+from ...core import couch
 from ...core.config import settings
-from ...core.couch import get_doc, put_doc
 from ...core.deps import get_instance_id
 from .schemas import Trip, TripCreate, TripPhase
 
@@ -20,11 +20,11 @@ async def create_trip(payload: TripCreate, instance_id: str = Depends(get_instan
         end_date=payload.end_date,
         phase=TripPhase.PLANNING,
     )
-    await put_doc(settings.couchdb_db, {"_id": trip.id, **trip.model_dump()})
+    await couch.db.put_doc(settings.couchdb_db, {"_id": trip.id, **trip.model_dump()})
     return trip
 
 
 @router.get("/{trip_id}", response_model=Trip)
 async def get_trip(trip_id: str, instance_id: str = Depends(get_instance_id)) -> Trip:
-    doc = await get_doc(settings.couchdb_db, trip_id)
+    doc = await couch.db.get_doc(settings.couchdb_db, trip_id)
     return Trip(**{k: v for k, v in doc.items() if k in Trip.model_fields})
