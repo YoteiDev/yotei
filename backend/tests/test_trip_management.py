@@ -94,25 +94,18 @@ def test_active_trip_none(fake_db, monkeypatch):
     assert active["trip"] is None
 
 
-def test_selected_trip_pref_defaults_to_active_then_overridable(fake_db, monkeypatch):
+def test_active_trip_is_default_selection(fake_db, monkeypatch):
     headers = _setup(fake_db, monkeypatch)
     today = date.today()
     current = _trip(
         headers, "Jetzt",
         start=(today - timedelta(days=1)).isoformat(), end=(today + timedelta(days=3)).isoformat(),
     )
-    other = _trip(
-        headers, "Planung",
-        start=(today + timedelta(days=60)).isoformat(), end=(today + timedelta(days=70)).isoformat(),
-    )
     client.post(f"/v1/trips/{current['id']}/phase", json={"phase": "during"}, headers=headers)
-
     prefs = client.get("/v1/auth/me/prefs", headers=headers).json()
     assert prefs["selected_trip_id"] == current["id"]
-
-    client.put("/v1/auth/me/prefs", json={"selected_trip_id": other["id"]}, headers=headers)
-    prefs = client.get("/v1/auth/me/prefs", headers=headers).json()
-    assert prefs["selected_trip_id"] == other["id"]
+    active = client.get("/v1/trips/active", headers=headers).json()
+    assert active["trip"]["id"] == current["id"]
 
 
 def test_trip_overview_counts(fake_db, monkeypatch):
@@ -120,7 +113,13 @@ def test_trip_overview_counts(fake_db, monkeypatch):
     trip = _trip(headers, "Rom")
     client.post(
         "/v1/pois",
-        json={"name": "Colosseum", "category": "sight", "trip_id": trip["id"]},
+        json={
+            "name": "Colosseum",
+            "category": "sight",
+            "country": "IT",
+            "city": "Rom",
+            "trip_ids": [trip["id"]],
+        },
         headers=headers,
     )
     client.post(

@@ -143,7 +143,7 @@ def test_invite_requires_admin_role(fake_db, monkeypatch):
 def test_list_and_revoke_invites_as_admin(fake_db, monkeypatch):
     admin_token = _bootstrap_and_login(fake_db, monkeypatch)
     auth = {"Authorization": f"Bearer {admin_token}", **INSTANCE}
-    invite, _raw = asyncio.run(service.create_invite("default", "x@example.com", "viewer", created_by="admin"))
+    invite, _raw = asyncio.run(service.create_invite("default", "x@example.com", "guest", created_by="admin"))
 
     list_resp = client.get("/v1/auth/invites", headers=auth)
     assert list_resp.status_code == 200

@@ -31,14 +31,24 @@ async def create_poi(
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
 ) -> Poi:
-    if payload.trip_id:
-        await service.require_trip_editor(payload.trip_id, user, instance_id)
+    if payload.parent_id:
+        parent = await get_poi(payload.parent_id, instance_id)
+        if parent.category != "place":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="parent_id must reference a POI of category 'place'",
+            )
+    for trip_id in payload.trip_ids:
+        await service.require_trip_editor(trip_id, user, instance_id)
     poi = {
         "_id": service.new_id("poi"),
         "type": "poi",
         "instance_id": instance_id,
-        "trip_id": payload.trip_id,
-        **payload.model_dump(exclude={"trip_id"}),
+        "visited": False,
+        "photos": [],
+        "notes": [],
+        **payload.model_dump(),
+        "created_at": trips_service.utcnow(),
     }
     await couch.db.put_doc(settings.couchdb_db, poi)
     await trips_service.log_audit(instance_id, user.id, "poi.created", poi["_id"], {"name": payload.name})
@@ -50,15 +60,65 @@ async def list_pois(
     instance_id: str = Depends(get_instance_id),
     trip_id: str | None = None,
     category: str | None = None,
+    visited: bool | None = None,
+    q: str | None = None,
+    group_label: str | None = None,
     user: User = Depends(get_current_user),
 ) -> list[Poi]:
-    selector = {"type": "poi", "instance_id": instance_id}
-    pois = await couch.db.find_docs(settings.couchdb_db, selector)
+    pois = await couch.db.find_docs(settings.couchdb_db, {"type": "poi", "instance_id": instance_id})
     if trip_id:
-        pois = [p for p in pois if p.get("trip_id") == trip_id or p.get("trip_id") is None]
+        pois = [p for p in pois if trip_id in (p.get("trip_ids") or [])]
     if category:
         pois = [p for p in pois if p.get("category") == category]
+    if visited is not None:
+        pois = [p for p in pois if p.get("visited", False) == visited]
+    if group_label:
+        pois = [p for p in pois if group_label in (p.get("group_labels") or [])]
+    if q:
+        needle = q.lower()
+        pois = [
+            p for p in pois
+            if needle in (p.get("name") or "").lower()
+            or needle in (p.get("city") or "").lower()
+            or needle in (p.get("country") or "").lower()
+        ]
     return [Poi(**trips_service.doc_to_model(p, Poi)) for p in pois]
+
+
+@router.post("/pois/from-idea/{idea_id}", response_model=Poi, status_code=201)
+async def create_poi_from_idea(
+    idea_id: str,
+    payload: PoiCreate,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> Poi:
+    ideas = await couch.db.find_docs(settings.couchdb_db, {"type": "idea", "_id": idea_id})
+    if not ideas or ideas[0].get("instance_id") != instance_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Idea not found")
+    idea = ideas[0]
+    payload.link = payload.link or idea.get("url")
+    payload.name = payload.name or idea.get("title") or idea["url"]
+    created = await create_poi(payload, instance_id, user)
+    idea["status"] = "assigned"
+    idea["poi_id"] = created.id
+    await couch.db.put_doc(settings.couchdb_db, idea)
+    return created
+
+
+@router.post("/pois/{poi_id}/notes", response_model=Poi)
+async def add_poi_note(
+    poi_id: str,
+    payload: dict,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> Poi:
+    await get_poi(poi_id, instance_id)
+    raw = await couch.db.get_doc(settings.couchdb_db, poi_id)
+    notes = list(raw.get("notes") or [])
+    notes.append({"text": payload.get("text", ""), "author_id": user.id, "created_at": trips_service.utcnow()})
+    raw["notes"] = notes
+    await couch.db.put_doc(settings.couchdb_db, raw)
+    return Poi(**trips_service.doc_to_model(raw, Poi))
 
 
 @router.get("/pois/{poi_id}", response_model=Poi)
@@ -80,14 +140,19 @@ async def update_poi(
     user: User = Depends(get_current_user),
 ) -> Poi:
     doc = await get_poi(poi_id, instance_id)
-    if doc.trip_id:
-        trip = await service.require_trip_editor(doc.trip_id, user, instance_id)
+    for trip_id in doc.trip_ids or []:
+        trip = await service.require_trip_editor(trip_id, user, instance_id)
         trips_service.ensure_writable(trip)
     raw = await couch.db.get_doc(settings.couchdb_db, poi_id)
-    for field, value in payload.model_dump(exclude_none=True).items():
+    updates = payload.model_dump(exclude_none=True)
+    if "details" in updates:
+        details = dict(raw.get("details") or {})
+        details.update(updates.pop("details"))
+        raw["details"] = details
+    for field, value in updates.items():
         raw[field] = value
     await couch.db.put_doc(settings.couchdb_db, raw)
-    await trips_service.log_audit(instance_id, user.id, "poi.updated", poi_id, payload.model_dump(exclude_none=True))
+    await trips_service.log_audit(instance_id, user.id, "poi.updated", poi_id, updates)
     return Poi(**trips_service.doc_to_model(raw, Poi))
 
 
@@ -170,6 +235,11 @@ async def create_flight(
         "price": payload.price,
         "currency": payload.currency.upper(),
         "expense_id": expense_id,
+        "documents": payload.documents,
+        "international": payload.international,
+        "airline": payload.airline,
+        "ticket_type": payload.ticket_type,
+        "lounge_access": payload.lounge_access,
     }
     await couch.db.put_doc(settings.couchdb_db, flight)
     first = payload.segments[0]

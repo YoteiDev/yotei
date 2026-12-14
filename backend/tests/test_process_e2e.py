@@ -102,8 +102,11 @@ def test_full_trip_lifecycle_and_invariants(scenario):
         json={
             "name": "Hotel Artemide",
             "category": "hotel",
+            "country": "IT",
+            "city": "Rom",
             "address": "Via Nazionale 22",
-            "trip_id": trip_id,
+            "trip_ids": [trip_id],
+            "details": {"accommodation_type": "Hotel", "price_range": 3, "amenities": ["WLAN"]},
         },
         headers=admin,
     ).json()
