@@ -45,12 +45,27 @@ class PackingItemCreate(BaseModel):
     tasks: list[str] = []
 
 
+class PackingPassCreate(BaseModel):
+    name: str
+
+
+class PackingPass(BaseModel):
+    id: str
+    type: str = "packing_pass"
+    instance_id: str
+    packing_list_id: str
+    name: str
+    position: int = 0
+    created_at: str
+
+
 class PackingItemUpdate(BaseModel):
     label: str | None = None
     category: str | None = None
     luggage_id: str | None = None
     quantity: int | None = Field(default=None, ge=1)
     checked: bool | None = None
+    pass_id: str | None = None
     notes: str | None = None
     tasks: list[str] | None = None
 
@@ -65,5 +80,6 @@ class PackingItem(BaseModel):
     category: str
     quantity: int = 1
     checked: bool = False
+    checks: dict[str, bool] = {}
     notes: str | None = None
     tasks: list[str] = []
