@@ -12,6 +12,7 @@ from .modules.adminpanel.router import router as adminpanel_router
 from .modules.appointments.router import router as appointments_router
 from .modules.auth.router import router as auth_router
 from .modules.expenses.router import router as expenses_router
+from .modules.home.router import router as home_router
 from .modules.ideas.router import router as ideas_router
 from .modules.media.router import router as media_router
 from .modules.packing.router import router as packing_router
@@ -39,6 +40,7 @@ app.include_router(appointments_router)
 app.include_router(auth_router)
 app.include_router(trips_router)
 app.include_router(expenses_router)
+app.include_router(home_router)
 app.include_router(ideas_router)
 app.include_router(packing_router)
 app.include_router(media_router)
