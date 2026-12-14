@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+.pytest_cache/
+.coverage
+dist/
+*.egg-info/
+
+.idea/
+.vscode/
+
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
