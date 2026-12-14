@@ -29,6 +29,7 @@ class InviteAccept(BaseModel):
     token: str
     name: str
     password: str
+    default_currency: str = "EUR"
 
 
 class BootstrapRequest(BaseModel):
@@ -37,6 +38,7 @@ class BootstrapRequest(BaseModel):
     email: EmailStr
     name: str
     password: str
+    default_currency: str = "EUR"
 
 
 class UserPublic(BaseModel):
@@ -44,4 +46,5 @@ class UserPublic(BaseModel):
     email: str
     name: str
     status: str
+    default_currency: str = "EUR"
     roles: dict[str, str]

@@ -49,7 +49,7 @@ async def create_invite(instance_id: str, email: str, role: str, created_by: str
     return invite, token
 
 
-async def accept_invite(token: str, name: str, password: str) -> dict:
+async def accept_invite(token: str, name: str, password: str, default_currency: str = "EUR") -> dict:
     invite = await find_invite_by_token(token)
     if not invite or invite["status"] != "pending":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or already used invite")
@@ -66,6 +66,7 @@ async def accept_invite(token: str, name: str, password: str) -> dict:
         "name": name,
         "password_hash": hash_password(password),
         "status": "active",
+        "default_currency": default_currency.upper(),
         "created_at": utcnow(),
     }
     membership = {
@@ -83,7 +84,9 @@ async def accept_invite(token: str, name: str, password: str) -> dict:
     return user
 
 
-async def bootstrap_admin(instance_id: str, email: str, name: str, password: str) -> dict:
+async def bootstrap_admin(
+    instance_id: str, email: str, name: str, password: str, default_currency: str = "EUR"
+) -> dict:
     if not settings.bootstrap_token:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bootstrap is disabled")
     existing_admins = await couch.db.find_docs(
@@ -99,6 +102,7 @@ async def bootstrap_admin(instance_id: str, email: str, name: str, password: str
         "name": name,
         "password_hash": hash_password(password),
         "status": "active",
+        "default_currency": default_currency.upper(),
         "created_at": utcnow(),
     }
     membership = {

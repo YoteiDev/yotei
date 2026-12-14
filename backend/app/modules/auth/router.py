@@ -36,7 +36,12 @@ async def login(payload: LoginRequest) -> TokenResponse:
 @router.get("/me", response_model=UserPublic)
 async def me(user: User = Depends(get_current_user)) -> UserPublic:
     return UserPublic(
-        id=user.id, email=user.email, name=user.name, status=user.status, roles=user.roles
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        status=user.status,
+        default_currency=user.default_currency,
+        roles=user.roles,
     )
 
 
@@ -44,13 +49,16 @@ async def me(user: User = Depends(get_current_user)) -> UserPublic:
 async def bootstrap(payload: BootstrapRequest) -> UserPublic:
     if not hmac.compare_digest(payload.bootstrap_token, settings.bootstrap_token):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid bootstrap token")
-    user = await bootstrap_admin(payload.instance_id, payload.email, payload.name, payload.password)
+    user = await bootstrap_admin(
+        payload.instance_id, payload.email, payload.name, payload.password, payload.default_currency
+    )
     user_id = user["_id"].removeprefix("user:")
     return UserPublic(
         id=user_id,
         email=user["email"],
         name=user["name"],
         status=user["status"],
+        default_currency=user["default_currency"],
         roles={payload.instance_id: "admin"},
     )
 
@@ -112,5 +120,5 @@ async def revoke_invite(
 
 @router.post("/invites/accept", response_model=TokenResponse)
 async def accept_invite_endpoint(payload: InviteAccept) -> TokenResponse:
-    user = await accept_invite(payload.token, payload.name, payload.password)
+    user = await accept_invite(payload.token, payload.name, payload.password, payload.default_currency)
     return TokenResponse(access_token=create_access_token(user["_id"].removeprefix("user:")))
