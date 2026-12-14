@@ -7,6 +7,7 @@ from ...core import couch
 from ...core.auth import User
 from ...core.config import settings
 from ..trips import service as trips_service
+from .schemas import SplitMode
 
 
 async def require_participant(trip_id: str, user: User, instance_id: str) -> dict:
@@ -39,30 +40,49 @@ def split_amount(amount: int, consumers: list[dict]) -> dict[str, int]:
     return result
 
 
-async def compute_summary(instance_id: str, trip_id: str) -> dict:
+def included_expenses(expenses: list[dict]) -> list[dict]:
+    return [e for e in expenses if e.get("status") == "booked" and not e.get("reverses")]
+
+
+async def compute_summary(instance_id: str, trip_id: str, default_currency: str = "EUR") -> dict:
     expenses = await couch.db.find_docs(settings.couchdb_db, {"type": "expense", "trip_id": trip_id})
-    expense_ids = {e["_id"] for e in expenses}
+    included = included_expenses(expenses)
+    included_ids = {e["_id"] for e in included}
     all_items = await couch.db.find_docs(
         settings.couchdb_db, {"type": "expense_item", "instance_id": instance_id}
     )
-    items = [i for i in all_items if i["expense_id"] in expense_ids]
+    items = [i for i in all_items if i["expense_id"] in included_ids]
     settlements = await couch.db.find_docs(settings.couchdb_db, {"type": "settlement", "trip_id": trip_id})
 
     totals: dict[str, int] = defaultdict(int)
+    totals_default: dict[str, int] = defaultdict(int)
     paid: dict[tuple[str, str], int] = defaultdict(int)
     owed: dict[tuple[str, str], int] = defaultdict(int)
-    expense_by_id = {e["_id"]: e for e in expenses}
+    expense_by_id = {e["_id"]: e for e in included}
     items_by_expense: dict[str, list] = defaultdict(list)
     for item in items:
         items_by_expense[item["expense_id"]].append(item)
-    for e in expenses:
+    for e in included:
         expense_total = sum(i["amount"] for i in items_by_expense[e["_id"]])
         totals[e["currency"]] += expense_total
+        rate = e.get("exchange_rate") or 1.0
+        totals_default[default_currency] += round(expense_total * rate)
         paid[(e["payer_id"], e["currency"])] += expense_total
     for item in items:
         expense = expense_by_id[item["expense_id"]]
-        for user_id, share_amount in split_amount(item["amount"], item["consumers"]).items():
-            owed[(user_id, expense["currency"])] += share_amount
+        if expense.get("split_mode") == SplitMode.WHOLE.value and expense.get("consumers"):
+            pass
+        else:
+            consumers = item["consumers"]
+            for user_id, share_amount in split_amount(item["amount"], consumers).items():
+                owed[(user_id, expense["currency"])] += share_amount
+    if any(e.get("split_mode") == SplitMode.WHOLE.value for e in included):
+        for e in included:
+            if e.get("split_mode") != SplitMode.WHOLE.value or not e.get("consumers"):
+                continue
+            expense_total = sum(i["amount"] for i in items_by_expense[e["_id"]])
+            for user_id, share_amount in split_amount(expense_total, e["consumers"]).items():
+                owed[(user_id, e["currency"])] += share_amount
     for s in settlements:
         paid[(s["from_user"], s["currency"])] += s["amount"]
         owed[(s["to_user"], s["currency"])] += s["amount"]
@@ -83,7 +103,14 @@ async def compute_summary(instance_id: str, trip_id: str) -> dict:
         ]
         balances[currency] = bal
         suggested[currency] = suggest_settlements([dict(b) for b in bal])
-    return {"trip_id": trip_id, "totals": dict(totals), "balances": balances, "suggested_settlements": suggested}
+    return {
+        "trip_id": trip_id,
+        "default_currency": default_currency,
+        "totals": dict(totals),
+        "totals_default": dict(totals_default),
+        "balances": balances,
+        "suggested_settlements": suggested,
+    }
 
 
 def suggest_settlements(balances: list[dict]) -> list[dict]:
@@ -104,10 +131,31 @@ def suggest_settlements(balances: list[dict]) -> list[dict]:
     return result
 
 
+async def get_expense_or_404(expense_id: str) -> dict:
+    expenses = await couch.db.find_docs(settings.couchdb_db, {"type": "expense", "_id": expense_id})
+    if not expenses:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    return expenses[0]
+
+
 async def create_expense(trip: dict, payload, user: User) -> dict:
     participants = await participant_ids(trip["_id"])
     if payload.payer_id not in participants:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payer must be a trip participant")
+    consumers = None
+    if payload.split_mode == SplitMode.WHOLE:
+        if not payload.consumers:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="consumers required when split_mode=whole",
+            )
+        for c in payload.consumers:
+            if c.user_id not in participants:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Consumer {c.user_id} is not a trip participant",
+                )
+        consumers = [c.model_dump() for c in payload.consumers]
     expense = {
         "_id": f"expense:{secrets.token_hex(8)}",
         "type": "expense",
@@ -118,20 +166,31 @@ async def create_expense(trip: dict, payload, user: User) -> dict:
         "occurred_at": payload.occurred_at,
         "currency": payload.currency.upper(),
         "payer_id": payload.payer_id,
+        "split_mode": payload.split_mode.value,
+        "consumers": consumers,
+        "exchange_rate": payload.exchange_rate,
+        "status": payload.status.value,
+        "reverses": None,
         "created_by": user.id,
         "created_at": trips_service.utcnow(),
     }
     await couch.db.put_doc(settings.couchdb_db, expense)
     await trips_service.log_audit(
-        trip["instance_id"], user.id, "expense.created", expense["_id"], {"title": payload.title}
+        trip["instance_id"],
+        user.id,
+        "expense.created",
+        expense["_id"],
+        {"title": payload.title, "status": payload.status.value},
     )
     return expense
 
 
 async def add_item(trip: dict, expense_id: str, payload, user: User) -> dict:
-    expenses = await couch.db.find_docs(settings.couchdb_db, {"type": "expense", "_id": expense_id})
-    if not expenses or expenses[0]["trip_id"] != trip["_id"]:
+    expense = await get_expense_or_404(expense_id)
+    if expense["trip_id"] != trip["_id"]:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    if expense.get("status") == "voided":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot add items to a voided expense")
     participants = await participant_ids(trip["_id"])
     for consumer in payload.consumers:
         if consumer.user_id not in participants:
@@ -150,3 +209,62 @@ async def add_item(trip: dict, expense_id: str, payload, user: User) -> dict:
     }
     await couch.db.put_doc(settings.couchdb_db, item)
     return item
+
+
+async def book_expense(expense_id: str, user: User, instance_id: str) -> dict:
+    expense = await get_expense_or_404(expense_id)
+    if expense.get("instance_id") != instance_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    await require_participant(expense["trip_id"], user, instance_id)
+    if expense.get("status") != "draft":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only drafts can be booked")
+    expense["status"] = "booked"
+    await couch.db.put_doc(settings.couchdb_db, expense)
+    await trips_service.log_audit(instance_id, user.id, "expense.booked", expense_id, {})
+    return expense
+
+
+async def void_expense(expense_id: str, user: User, instance_id: str) -> dict:
+    expense = await get_expense_or_404(expense_id)
+    if expense.get("instance_id") != instance_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    await require_participant(expense["trip_id"], user, instance_id)
+    if expense.get("status") != "booked":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only booked expenses can be voided")
+    items = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "expense_item", "instance_id": instance_id, "expense_id": expense_id}
+    )
+    storno = {
+        "_id": f"expense:{secrets.token_hex(8)}",
+        "type": "expense",
+        "instance_id": instance_id,
+        "trip_id": expense["trip_id"],
+        "title": f"Storno: {expense['title']}",
+        "location": expense.get("location"),
+        "occurred_at": expense.get("occurred_at"),
+        "currency": expense["currency"],
+        "payer_id": expense["payer_id"],
+        "split_mode": expense.get("split_mode", "items"),
+        "consumers": expense.get("consumers"),
+        "exchange_rate": expense.get("exchange_rate"),
+        "status": "booked",
+        "reverses": expense_id,
+        "created_by": user.id,
+        "created_at": trips_service.utcnow(),
+    }
+    await couch.db.put_doc(settings.couchdb_db, storno)
+    for item in items:
+        storno_item = {
+            "_id": f"expense_item:{secrets.token_hex(8)}",
+            "type": "expense_item",
+            "instance_id": instance_id,
+            "expense_id": storno["_id"],
+            "label": item["label"],
+            "amount": -item["amount"],
+            "consumers": item["consumers"],
+        }
+        await couch.db.put_doc(settings.couchdb_db, storno_item)
+    expense["status"] = "voided"
+    await couch.db.put_doc(settings.couchdb_db, expense)
+    await trips_service.log_audit(instance_id, user.id, "expense.voided", expense_id, {"storno_id": storno["_id"]})
+    return {"voided_id": expense_id, "storno_id": storno["_id"]}

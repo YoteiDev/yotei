@@ -1,4 +1,17 @@
+from enum import Enum
+
 from pydantic import BaseModel, Field
+
+
+class SplitMode(str, Enum):
+    WHOLE = "whole"
+    ITEMS = "items"
+
+
+class ExpenseStatus(str, Enum):
+    DRAFT = "draft"
+    BOOKED = "booked"
+    VOIDED = "voided"
 
 
 class Split(BaseModel):
@@ -12,6 +25,10 @@ class ExpenseCreate(BaseModel):
     occurred_at: str | None = None
     currency: str = "EUR"
     payer_id: str
+    split_mode: SplitMode = SplitMode.ITEMS
+    consumers: list[Split] | None = None
+    exchange_rate: float | None = None
+    status: ExpenseStatus = ExpenseStatus.DRAFT
 
 
 class Expense(BaseModel):
@@ -24,6 +41,11 @@ class Expense(BaseModel):
     occurred_at: str | None = None
     currency: str
     payer_id: str
+    split_mode: SplitMode = SplitMode.ITEMS
+    consumers: list[Split] | None = None
+    exchange_rate: float | None = None
+    status: ExpenseStatus = ExpenseStatus.DRAFT
+    reverses: str | None = None
     created_by: str
     created_at: str
 
@@ -75,6 +97,8 @@ class Balance(BaseModel):
 
 class Summary(BaseModel):
     trip_id: str
+    default_currency: str
     totals: dict[str, int]
+    totals_default: dict[str, int]
     balances: dict[str, list[Balance]]
     suggested_settlements: dict[str, list[dict]]

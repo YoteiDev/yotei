@@ -48,7 +48,7 @@ def _add_expense(headers, trip, payer, amount_label="Pizza", amount=2000, consum
     consumers = consumers or [{"user_id": payer, "share": 1.0}, {"user_id": "friend", "share": 1.0}]
     exp = client.post(
         f"/v1/trips/{trip['id']}/expenses",
-        json={"title": "Essen", "location": "Trattoria", "currency": "EUR", "payer_id": payer},
+        json={"title": "Essen", "location": "Trattoria", "currency": "EUR", "payer_id": payer, "status": "booked"},
         headers=headers,
     )
     assert exp.status_code == 201, exp.text
@@ -105,7 +105,7 @@ def test_expense_allowed_in_history_phase(fake_db, monkeypatch):
     client.post(f"/v1/trips/{trip['id']}/phase", json={"phase": "history"}, headers=headers)
     exp = client.post(
         f"/v1/trips/{trip['id']}/expenses",
-        json={"title": "Nachberechnung", "currency": "EUR", "payer_id": admin_id},
+        json={"title": "Nachberechnung", "currency": "EUR", "payer_id": admin_id, "status": "booked"},
         headers=headers,
     )
     assert exp.status_code == 201
@@ -141,7 +141,7 @@ def test_item_consumer_must_be_participant(fake_db, monkeypatch):
     _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
     exp = client.post(
         f"/v1/trips/{trip['id']}/expenses",
-        json={"title": "Essen", "currency": "EUR", "payer_id": admin_id},
+        json={"title": "Essen", "currency": "EUR", "payer_id": admin_id, "status": "booked"},
         headers=headers,
     ).json()
     resp = client.post(
@@ -170,3 +170,100 @@ def test_receipt_upload(fake_db, monkeypatch):
     )
     assert resp.status_code == 201
     assert (exp["id"], "kassenbon.jpg") in fake_db.attachments
+
+
+def test_draft_not_in_summary_until_booked(fake_db, monkeypatch):
+    _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
+    exp = client.post(
+        f"/v1/trips/{trip['id']}/expenses",
+        json={"title": "Entwurf", "currency": "EUR", "payer_id": admin_id},
+        headers=headers,
+    ).json()
+    assert exp["status"] == "draft"
+    client.post(
+        f"/v1/expenses/{exp['id']}/items",
+        json={"label": "X", "amount": 500, "consumers": [{"user_id": admin_id, "share": 1.0}]},
+        headers=headers,
+    )
+    summary = client.get(f"/v1/trips/{trip['id']}/expenses/summary", headers=headers).json()
+    assert summary["totals"] == {}
+    booked = client.post(f"/v1/expenses/{exp['id']}/book", headers=headers)
+    assert booked.status_code == 200
+    assert booked.json()["status"] == "booked"
+    summary = client.get(f"/v1/trips/{trip['id']}/expenses/summary", headers=headers).json()
+    assert summary["totals"] == {"EUR": 500}
+
+
+def test_void_creates_traceable_counter_entry(fake_db, monkeypatch):
+    _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
+    _add_expense(headers, trip, payer=admin_id, amount=2000)
+    expenses = client.get(f"/v1/trips/{trip['id']}/expenses", headers=headers).json()
+    exp_id = expenses[0]["id"]
+    resp = client.post(f"/v1/expenses/{exp_id}/void", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    all_docs = list(fake_db.docs.values())
+    original = next(d for d in all_docs if d["_id"] == exp_id)
+    storno = next(d for d in all_docs if d["_id"] == body["storno_id"])
+    assert original["status"] == "voided"
+    assert storno["reverses"] == exp_id
+    storno_items = [d for d in all_docs if d.get("type") == "expense_item" and d["expense_id"] == storno["_id"]]
+    assert sum(i["amount"] for i in storno_items) == -2000
+    summary = client.get(f"/v1/trips/{trip['id']}/expenses/summary", headers=headers).json()
+    assert summary["totals"] == {}
+    audits = [d for d in all_docs if d.get("type") == "audit_log" and d["action"] == "expense.voided"]
+    assert audits
+
+
+def test_whole_expense_split_mode(fake_db, monkeypatch):
+    _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
+    exp = client.post(
+        f"/v1/trips/{trip['id']}/expenses",
+        json={
+            "title": "Hotel",
+            "currency": "EUR",
+            "payer_id": admin_id,
+            "status": "booked",
+            "split_mode": "whole",
+            "consumers": [{"user_id": admin_id, "share": 1.0}, {"user_id": "friend", "share": 1.0}],
+        },
+        headers=headers,
+    ).json()
+    client.post(
+        f"/v1/expenses/{exp['id']}/items",
+        json={"label": "Nacht 1", "amount": 1000, "consumers": [{"user_id": admin_id, "share": 1.0}]},
+        headers=headers,
+    )
+    client.post(
+        f"/v1/expenses/{exp['id']}/items",
+        json={"label": "Nacht 2", "amount": 500, "consumers": [{"user_id": admin_id, "share": 1.0}]},
+        headers=headers,
+    )
+    summary = client.get(f"/v1/trips/{trip['id']}/expenses/summary", headers=headers).json()
+    balances = {b["user_id"]: b for b in summary["balances"]["EUR"]}
+    assert balances[admin_id]["owed"] == 750
+    assert balances["friend"]["owed"] == 750
+
+
+def test_fx_conversion_in_summary(fake_db, monkeypatch):
+    _token, headers, trip, admin_id = _setup(fake_db, monkeypatch)
+    exp = client.post(
+        f"/v1/trips/{trip['id']}/expenses",
+        json={
+            "title": "Souvenir",
+            "currency": "USD",
+            "payer_id": admin_id,
+            "status": "booked",
+            "exchange_rate": 0.9,
+        },
+        headers=headers,
+    ).json()
+    client.post(
+        f"/v1/expenses/{exp['id']}/items",
+        json={"label": "T-Shirt", "amount": 1000, "consumers": [{"user_id": admin_id, "share": 1.0}]},
+        headers=headers,
+    )
+    summary = client.get(f"/v1/trips/{trip['id']}/expenses/summary", headers=headers).json()
+    assert summary["totals"] == {"USD": 1000}
+    assert summary["totals_default"] == {"EUR": 900}
+    assert summary["default_currency"] == "EUR"

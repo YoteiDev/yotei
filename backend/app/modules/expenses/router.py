@@ -103,6 +103,25 @@ async def upload_receipt(
     return result
 
 
+@router.post("/expenses/{expense_id}/book", response_model=Expense)
+async def book_expense(
+    expense_id: str,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> Expense:
+    expense = await service.book_expense(expense_id, user, instance_id)
+    return Expense(**trips_service.doc_to_model(expense, Expense))
+
+
+@router.post("/expenses/{expense_id}/void")
+async def void_expense(
+    expense_id: str,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> dict:
+    return await service.void_expense(expense_id, user, instance_id)
+
+
 @router.post("/trips/{trip_id}/settlements", response_model=Settlement, status_code=201)
 async def create_settlement(
     trip_id: str,
@@ -154,4 +173,4 @@ async def expense_summary(
     user: User = Depends(get_current_user),
 ) -> Summary:
     trip = await service.require_participant(trip_id, user, instance_id)
-    return Summary(**await service.compute_summary(instance_id, trip["_id"]))
+    return Summary(**await service.compute_summary(instance_id, trip["_id"], user.default_currency))
