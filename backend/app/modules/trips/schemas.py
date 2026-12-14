@@ -11,8 +11,20 @@ class TripPhase(str, Enum):
     HISTORY = "history"
 
 
+class ParticipantRole(str, Enum):
+    OWNER = "owner"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
 class TripCreate(BaseModel):
     title: str
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+class TripUpdate(BaseModel):
+    title: str | None = None
     start_date: str | None = None
     end_date: str | None = None
 
@@ -25,3 +37,33 @@ class Trip(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     phase: TripPhase = TripPhase.PLANNING
+
+
+class PhaseChange(BaseModel):
+    phase: TripPhase
+
+
+class PhaseSuggestion(BaseModel):
+    current: TripPhase
+    suggested: TripPhase
+
+
+class ParticipantAdd(BaseModel):
+    user_id: str
+    role: ParticipantRole = ParticipantRole.VIEWER
+    payment_share: float = 1.0
+
+
+class ParticipantUpdate(BaseModel):
+    role: ParticipantRole | None = None
+    payment_share: float | None = None
+
+
+class Participant(BaseModel):
+    id: str
+    type: str = "participant"
+    instance_id: str
+    trip_id: str
+    user_id: str
+    role: ParticipantRole
+    payment_share: float = 1.0
