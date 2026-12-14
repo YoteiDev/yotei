@@ -9,13 +9,12 @@ services:
       COUCHDB_PASSWORD: changeme
       COUCHDB_DB: yotei
       SECRET_KEY: dev-only-change-me
+      BOOTSTRAP_TOKEN: ""
     depends_on:
       - couchdb
 
   couchdb:
     image: couchdb:3.3
-    ports:
-      - "5984:5984"
     environment:
       COUCHDB_USER: admin
       COUCHDB_PASSWORD: changeme
