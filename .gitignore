@@ -15,3 +15,6 @@ dist/
 .flutter-plugins
 .flutter-plugins-dependencies
 build/
+
+backend/data/
+data/
