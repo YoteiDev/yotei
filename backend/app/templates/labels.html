@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-4">Trip-Labels (instanzweit)</h1>
+<div class="card">
+  <div class="card-body">
+    {% if labels %}
+    {% for label in labels %}<span class="badge bg-primary me-1 mb-1">{{ label }}</span>{% endfor %}
+    {% else %}<p class="text-secondary">Noch keine Labels vergeben.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

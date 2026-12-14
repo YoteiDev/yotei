@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="30">
+  <title>Yotei — Status</title>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
+</head>
+<body>
+  <div class="page">
+    <header class="navbar navbar-expand-md d-print-none">
+      <div class="container-xl"><a class="navbar-brand" href="/status">Yotei Status</a></div>
+    </header>
+    <div class="page-body">
+      <div class="container-xl">
+        <h1 class="mb-1">Systemstatus
+          {% if status.status == "ok" %}<span class="badge bg-success ms-2">ok</span>
+          {% else %}<span class="badge bg-danger ms-2">degraded</span>{% endif %}
+        </h1>
+        <p class="text-secondary">Version {{ status.version }} · Uptime {{ status.uptime_seconds }}s · {{ status.time }}</p>
+        <div class="row row-cards">
+          {% for name, comp in status.components.items() %}
+          <div class="col-sm-6 col-lg-4">
+            <div class="card card-sm">
+              <div class="card-body">
+                <div class="fw-bold">{{ name }}</div>
+                <div class="text-secondary">{{ comp }}</div>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <h3 class="mt-4">Plugins</h3>
+        <div class="card">
+          <table class="table card-table">
+            <thead><tr><th>Plugin</th><th>Status</th></tr></thead>
+            <tbody>
+              {% for p in status.plugins %}
+              <tr>
+                <td>{{ p.name }}</td>
+                <td>{% if p.enabled %}<span class="badge bg-success">aktiv</span>{% else %}<span class="badge bg-secondary">aus</span>{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-secondary mt-3"><a href="/v1/status">JSON</a> · <a href="/admin/login">Admin</a></p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
