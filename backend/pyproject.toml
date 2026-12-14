@@ -34,7 +34,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["templates/*.html", "static/vendor/tabler/*"]
+app = ["templates/*.html", "static/vendor/tabler/*", "plugins_impl/languagepacks/packs/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
