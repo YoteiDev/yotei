@@ -37,6 +37,17 @@ class CouchDB:
             resp.raise_for_status()
             return resp.json().get("docs", [])
 
+    async def put_attachment(self, db: str, doc_id: str, name: str, content: bytes, content_type: str) -> dict:
+        doc = await self.get_doc(db, doc_id)
+        async with self.client() as http:
+            resp = await http.put(
+                f"/{db}/{doc_id}/{name}?rev={doc['_rev']}",
+                content=content,
+                headers={"Content-Type": content_type},
+            )
+            resp.raise_for_status()
+            return resp.json()
+
     async def delete_doc(self, db: str, doc_id: str) -> dict:
         doc = await self.get_doc(db, doc_id)
         async with self.client() as http:
