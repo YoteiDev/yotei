@@ -4,6 +4,7 @@ from ...core import couch
 from ...core.auth import User, get_current_user
 from ...core.config import settings
 from ...core.deps import get_instance_id
+from ..appointments import service as appointments_service
 from ..trips import service as trips_service
 from . import service
 from .schemas import (
@@ -120,6 +121,14 @@ async def create_stay(
         "expense_id": expense_id,
     }
     await couch.db.put_doc(settings.couchdb_db, stay)
+    await appointments_service.create_appointment_doc(
+        instance_id, trip_id, f"Check-in: {poi.name}", payload.check_in, "checkin", user.id,
+        location=poi.address, ref_type="stay", ref_id=stay["_id"].split(":", 1)[1],
+    )
+    await appointments_service.create_appointment_doc(
+        instance_id, trip_id, f"Check-out: {poi.name}", payload.check_out, "checkout", user.id,
+        location=poi.address, ref_type="stay", ref_id=stay["_id"].split(":", 1)[1],
+    )
     await trips_service.log_audit(instance_id, user.id, "stay.created", stay["_id"], {"poi_id": payload.poi_id})
     return Stay(**trips_service.doc_to_model(stay, Stay))
 
@@ -163,6 +172,15 @@ async def create_flight(
         "expense_id": expense_id,
     }
     await couch.db.put_doc(settings.couchdb_db, flight)
+    first = payload.segments[0]
+    await appointments_service.create_appointment_doc(
+        instance_id, trip_id,
+        f"Abflug: {first.origin} → {first.destination}",
+        first.departure, "ticket", user.id,
+        end=payload.segments[-1].arrival, location=first.origin,
+        ref_type="flight", ref_id=flight["_id"].split(":", 1)[1],
+        notes=payload.confirmation,
+    )
     await trips_service.log_audit(instance_id, user.id, "flight.created", flight["_id"], {})
     return Flight(**trips_service.doc_to_model(flight, Flight))
 
