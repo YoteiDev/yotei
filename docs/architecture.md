@@ -52,10 +52,10 @@ Append-only Ledger (`expense`, `expense_item`, `settlement` werden nie überschr
 
 `POST /v1/ideas/ingest {url, trip_id?}` — Plattform-Erkennung + Metadaten (YouTube oEmbed, sonst OpenGraph), Dedup via kanonische URL. Videos werden nicht heruntergeladen.
 
-## Backup / Restore / Export (Instance-Ebene)
+## Backup / Restore / Export / Import (Server = Instanz)
 
-- Backup: CouchDB-Replikation auf interne Backup-DB (inkl. Attachments) + Volume-Snapshot (`couchdb_data`).
-- Export/Import: Replikation → JSON-Dump pro Instance; Import mit ID-Remapping.
+- **API (Admin):** `GET/PUT /v1/admin/settings`, `GET /v1/admin/audit`, `GET /v1/admin/export` (JSON-Download, ohne `password_hash`/`token_hash`/Reset-Tokens), `POST /v1/admin/import?mode=merge|replace`, `POST /v1/admin/backups` (Snapshot ins Storage), `GET /v1/admin/backups`, `POST /v1/admin/backups/{id}/restore?mode=replace`
+- **Volume/DB-Ebene:** zusätzlich CouchDB-Replikation auf Backup-DB + Volume-Snapshot (`couchdb_data`, `storage_data`) für Datei-Backups (Medien, Backup-JSONs).
 
 ## Nächste Schritte
 
