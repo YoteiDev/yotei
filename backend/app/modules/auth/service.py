@@ -9,7 +9,8 @@ from ...core.config import settings
 from ...core.security import hash_password
 
 INVITE_TTL_HOURS = 72
-VALID_ROLES = {"admin", "member", "viewer"}
+VALID_ROLES = {"admin", "trip_creator", "member", "guest"}
+TRIP_ROLES = {"owner", "editor", "viewer"}
 
 
 def new_token() -> str:
@@ -29,9 +30,18 @@ async def find_invite_by_token(token: str) -> dict | None:
     return matches[0] if matches else None
 
 
-async def create_invite(instance_id: str, email: str, role: str, created_by: str) -> tuple[dict, str]:
+async def create_invite(
+    instance_id: str,
+    email: str,
+    role: str,
+    created_by: str,
+    trip_id: str | None = None,
+    trip_role: str = "editor",
+) -> tuple[dict, str]:
     if role not in VALID_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role: {role}")
+    if trip_id and trip_role not in TRIP_ROLES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid trip_role: {trip_role}")
     token = new_token()
     invite = {
         "_id": f"invite:{secrets.token_hex(8)}",
@@ -39,6 +49,8 @@ async def create_invite(instance_id: str, email: str, role: str, created_by: str
         "instance_id": instance_id,
         "email": email,
         "role": role,
+        "trip_id": trip_id,
+        "trip_role": trip_role if trip_id else None,
         "token_hash": token_hash(token),
         "status": "pending",
         "created_by": created_by,
@@ -80,6 +92,17 @@ async def accept_invite(token: str, name: str, password: str, default_currency: 
     invite["accepted_at"] = utcnow()
     await couch.db.put_doc(settings.couchdb_db, user)
     await couch.db.put_doc(settings.couchdb_db, membership)
+    if invite.get("trip_id"):
+        participant = {
+            "_id": f"participant:{invite['trip_id']}:{user_id}",
+            "type": "participant",
+            "instance_id": invite["instance_id"],
+            "trip_id": invite["trip_id"],
+            "user_id": user_id,
+            "role": invite.get("trip_role") or "editor",
+            "payment_share": 1.0,
+        }
+        await couch.db.put_doc(settings.couchdb_db, participant)
     await couch.db.put_doc(settings.couchdb_db, invite)
     return user
 
