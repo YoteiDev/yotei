@@ -1,4 +1,5 @@
 import hmac
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -7,6 +8,7 @@ from ...core.auth import User, get_current_user
 from ...core.config import settings
 from ...core.deps import get_instance_id, require_instance_role
 from ...core.security import create_access_token, verify_password
+from ..trips import service as trips_service
 from .schemas import (
     BootstrapRequest,
     InviteAccept,
@@ -14,6 +16,7 @@ from .schemas import (
     InvitePublic,
     LoginRequest,
     TokenResponse,
+    UserPrefs,
     UserPublic,
 )
 from .service import accept_invite, bootstrap_admin, create_invite
@@ -43,6 +46,38 @@ async def me(user: User = Depends(get_current_user)) -> UserPublic:
         default_currency=user.default_currency,
         roles=user.roles,
     )
+
+
+@router.get("/me/prefs", response_model=UserPrefs)
+async def get_prefs(
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> UserPrefs:
+    prefs = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
+    )
+    selected = prefs[0].get("selected_trip_id") if prefs else None
+    if not selected:
+        active = await trips_service.active_trip(instance_id, date.today())
+        selected = active["_id"] if active else None
+    return UserPrefs(selected_trip_id=selected)
+
+
+@router.put("/me/prefs", response_model=UserPrefs)
+async def put_prefs(
+    payload: UserPrefs,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> UserPrefs:
+    doc = {
+        "_id": f"user_pref:{instance_id}:{user.id}",
+        "type": "user_pref",
+        "instance_id": instance_id,
+        "user_id": user.id,
+        "selected_trip_id": payload.selected_trip_id,
+    }
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return payload
 
 
 @router.post("/bootstrap", response_model=UserPublic, status_code=201)
