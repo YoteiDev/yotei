@@ -28,3 +28,4 @@ Ein CI-Check (`branch-name.yml`) erzwingt das Schema bei Pull Requests.
 docker compose up --build          # API auf :8000, CouchDB nur intern
 cd backend && pip install -e ".[dev]" && pytest
 ```
+CI retrigger via docs touch
