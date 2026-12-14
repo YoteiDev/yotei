@@ -1,0 +1,57 @@
+# Yotei server deployment behind Traefik (see docs/deployment.md).
+# Usage: cp deploy/.env.example deploy/.env -> fill in values -> docker compose -f deploy/docker-compose.yml up -d
+services:
+  api:
+    image: ghcr.io/yoteidev/yotei-backend:${YOTEI_IMAGE_TAG:-v0.2.0-dev.1}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      COUCHDB_URL: http://couchdb:5984
+    volumes:
+      - storage_data:/data/storage
+    depends_on:
+      couchdb:
+        condition: service_healthy
+    networks:
+      - yotei-internal
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.yotei.rule=Host(`${YOTEI_DOMAIN}`)"
+      - "traefik.http.routers.yotei.entrypoints=${TRAEFIK_ENTRYPOINTS:-websecure}"
+      - "traefik.http.routers.yotei.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.services.yotei.loadbalancer.server.port=8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/status')\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  couchdb:
+    image: couchdb:3.3
+    restart: unless-stopped
+    environment:
+      COUCHDB_USER: ${COUCHDB_USER}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
+    volumes:
+      - couchdb_data:/opt/couchdb/data
+    networks:
+      - yotei-internal
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5984/_up || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+volumes:
+  couchdb_data:
+  storage_data:
+
+networks:
+  yotei-internal:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}
