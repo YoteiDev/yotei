@@ -41,6 +41,10 @@ class BootstrapRequest(BaseModel):
     default_currency: str = "EUR"
 
 
+class UserPrefs(BaseModel):
+    selected_trip_id: str | None = None
+
+
 class UserPublic(BaseModel):
     id: str
     email: str
