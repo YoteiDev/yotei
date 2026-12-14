@@ -11,6 +11,7 @@ class User(BaseModel):
     email: str
     name: str
     status: str
+    default_currency: str = "EUR"
     roles: dict[str, str] = {}
 
 
@@ -55,6 +56,7 @@ async def get_current_user(request: Request) -> User:
         email=doc.get("email", ""),
         name=doc.get("name", ""),
         status=doc["status"],
+        default_currency=doc.get("default_currency", "EUR"),
         roles=roles,
     )
 
