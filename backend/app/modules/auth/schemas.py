@@ -54,3 +54,46 @@ class UserPublic(BaseModel):
     status: str
     default_currency: str = "EUR"
     roles: dict[str, str]
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    name: str
+    password: str
+    role: str = "member"
+
+
+class UserAdminUpdate(BaseModel):
+    role: str | None = None
+    status: str | None = None
+
+
+class UserAdminPublic(BaseModel):
+    id: str
+    email: str
+    name: str
+    status: str
+    avatar_url: str | None = None
+    role: str
+    trips_count: int
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str
+    password: str
+
+
+class ProfileUpdate(BaseModel):
+    name: str | None = None
+    default_currency: str | None = None
+
+
+class NotificationPrefs(BaseModel):
+    email: bool = True
+    push: bool = True
+    reminders: bool = True
+    invites: bool = True
