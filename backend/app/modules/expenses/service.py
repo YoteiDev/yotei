@@ -3,7 +3,7 @@ from collections import defaultdict
 
 from fastapi import HTTPException, status
 
-from ...core import couch
+from ...core import couch, plugins
 from ...core.auth import User
 from ...core.config import settings
 from ..trips import service as trips_service
@@ -68,7 +68,10 @@ async def compute_summary(instance_id: str, trip_id: str, default_currency: str 
         totals[e["currency"]] += expense_total
         category = e.get("category") or "uncategorized"
         totals_by_category[category][e["currency"]] += expense_total
-        rate = e.get("exchange_rate") or 1.0
+        rate = e.get("exchange_rate")
+        if rate is None:
+            hook_rate = await plugins.call_hook("fx_rate", e["currency"], default_currency, instance_id=instance_id)
+            rate = float(hook_rate) if hook_rate else 1.0
         totals_default[default_currency] += round(expense_total * rate)
         paid[(e["payer_id"], e["currency"])] += expense_total
     for item in items:
