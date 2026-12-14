@@ -16,6 +16,8 @@ from .schemas import (
     PackingItemUpdate,
     PackingList,
     PackingListCreate,
+    PackingPass,
+    PackingPassCreate,
 )
 
 router = APIRouter(prefix="/v1", tags=["packing"])
@@ -134,11 +136,48 @@ async def create_item(
         "category": payload.category,
         "quantity": payload.quantity,
         "checked": False,
+        "checks": {},
         "notes": payload.notes,
         "tasks": payload.tasks,
     }
     await couch.db.put_doc(settings.couchdb_db, doc)
     return PackingItem(**trips_service.doc_to_model(doc, PackingItem))
+
+
+@router.post("/packing-lists/{list_id}/passes", response_model=PackingPass, status_code=201)
+async def create_pass(
+    list_id: str,
+    payload: PackingPassCreate,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> PackingPass:
+    plist = await get_list_or_404(list_id, instance_id)
+    trip = await require_editor(plist["trip_id"], user, instance_id)
+    trips_service.ensure_writable(trip)
+    existing = await couch.db.find_docs(settings.couchdb_db, {"type": "packing_pass", "packing_list_id": list_id})
+    doc = {
+        "_id": f"packing_pass:{secrets.token_hex(8)}",
+        "type": "packing_pass",
+        "instance_id": instance_id,
+        "packing_list_id": list_id,
+        "name": payload.name,
+        "position": len(existing),
+        "created_at": trips_service.utcnow(),
+    }
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return PackingPass(**trips_service.doc_to_model(doc, PackingPass))
+
+
+@router.get("/packing-lists/{list_id}/passes", response_model=list[PackingPass])
+async def list_passes(
+    list_id: str,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> list[PackingPass]:
+    await get_list_or_404(list_id, instance_id)
+    docs = await couch.db.find_docs(settings.couchdb_db, {"type": "packing_pass", "packing_list_id": list_id})
+    docs.sort(key=lambda d: d.get("position", 0))
+    return [PackingPass(**trips_service.doc_to_model(d, PackingPass)) for d in docs]
 
 
 @router.get("/packing-lists/{list_id}/items", response_model=list[PackingItem])
@@ -148,17 +187,29 @@ async def list_items(
     luggage_id: str | None = None,
     category: str | None = None,
     checked: bool | None = None,
+    pass_id: str | None = None,
     user: User = Depends(get_current_user),
 ) -> list[PackingItem]:
     await get_list_or_404(list_id, instance_id)
+    if pass_id:
+        passes = await couch.db.find_docs(
+            settings.couchdb_db, {"type": "packing_pass", "_id": pass_id, "packing_list_id": list_id}
+        )
+        if not passes:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pass not found in this list")
     docs = await couch.db.find_docs(settings.couchdb_db, {"type": "packing_item", "packing_list_id": list_id})
     if luggage_id:
         docs = [d for d in docs if d.get("luggage_id") == luggage_id]
     if category:
         docs = [d for d in docs if d.get("category") == category]
-    if checked is not None:
-        docs = [d for d in docs if d.get("checked", False) == checked]
-    return [PackingItem(**trips_service.doc_to_model(d, PackingItem)) for d in docs]
+    items = []
+    for d in docs:
+        effective = d.get("checks", {}).get(pass_id, False) if pass_id else d.get("checked", False)
+        d = {**d, "checked": effective}
+        if checked is not None and effective != checked:
+            continue
+        items.append(PackingItem(**trips_service.doc_to_model(d, PackingItem)))
+    return items
 
 
 @router.patch("/packing-items/{item_id}", response_model=PackingItem)
@@ -180,11 +231,26 @@ async def update_item(
             detail=f"Invalid category. Allowed: {', '.join(DEFAULT_PACKING_CATEGORIES)}",
         )
     raw = docs[0]
-    for field, value in payload.model_dump(exclude_none=True).items():
+    updates = payload.model_dump(exclude_none=True)
+    pass_id = updates.pop("pass_id", None)
+    checked = updates.pop("checked", None)
+    if pass_id is not None:
+        passes = await couch.db.find_docs(
+            settings.couchdb_db, {"type": "packing_pass", "_id": pass_id, "packing_list_id": plist["_id"]}
+        )
+        if not passes:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pass not found in this list")
+        if checked is not None:
+            checks = dict(raw.get("checks", {}))
+            checks[pass_id] = checked
+            raw["checks"] = checks
+    elif checked is not None:
+        raw["checked"] = checked
+    for field, value in updates.items():
         raw[field] = value
     await couch.db.put_doc(settings.couchdb_db, raw)
     await trips_service.log_audit(
-        instance_id, user.id, "packing_item.updated", item_id, payload.model_dump(exclude_none=True)
+        instance_id, user.id, "packing_item.updated", item_id, {**updates, "pass_id": pass_id, "checked": checked}
     )
     return PackingItem(**trips_service.doc_to_model(raw, PackingItem))
 
