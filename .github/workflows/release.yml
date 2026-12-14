@@ -20,11 +20,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve image tags
+        id: tags
+        run: |
+          ref="${{ github.ref_name }}"
+          extra="latest"
+          case "${ref}" in
+            *-*) extra="dev" ;;
+          esac
+          {
+            echo "tags<<EOF"
+            echo "ghcr.io/yoteidev/yotei-backend:${ref}"
+            echo "ghcr.io/yoteidev/yotei-backend:${extra}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       - name: Build and push backend image
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           push: true
-          tags: |
-            ghcr.io/yoteidev/yotei-backend:${{ github.ref_name }}
-            ghcr.io/yoteidev/yotei-backend:latest
+          tags: ${{ steps.tags.outputs.tags }}
