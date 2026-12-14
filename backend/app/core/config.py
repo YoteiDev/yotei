@@ -24,5 +24,19 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
     s3_public_url: str = ""
 
+    oidc_enabled: bool = False
+    oidc_issuer_url: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = "http://localhost:8000/v1/auth/oidc/callback"
+    oidc_default_role: str = "member"
+
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "yotei@localhost"
+    smtp_use_tls: bool = True
+
 
 settings = Settings()

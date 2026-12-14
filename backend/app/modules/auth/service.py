@@ -37,6 +37,7 @@ async def create_invite(
     created_by: str,
     trip_id: str | None = None,
     trip_role: str = "editor",
+    require_approval: bool = False,
 ) -> tuple[dict, str]:
     if role not in VALID_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role: {role}")
@@ -52,7 +53,7 @@ async def create_invite(
         "trip_id": trip_id,
         "trip_role": trip_role if trip_id else None,
         "token_hash": token_hash(token),
-        "status": "pending",
+        "status": "pending_approval" if require_approval else "pending",
         "created_by": created_by,
         "created_at": utcnow(),
         "expires_at": (datetime.now(timezone.utc) + timedelta(hours=INVITE_TTL_HOURS)).isoformat(),
@@ -63,8 +64,11 @@ async def create_invite(
 
 async def accept_invite(token: str, name: str, password: str, default_currency: str = "EUR") -> dict:
     invite = await find_invite_by_token(token)
-    if not invite or invite["status"] != "pending":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or already used invite")
+    if not invite or invite["status"] not in ("pending",):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid, already used or not approved invite",
+        )
     if datetime.fromisoformat(invite["expires_at"]) < datetime.now(timezone.utc):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invite expired")
     existing = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": invite["email"]})
@@ -138,3 +142,135 @@ async def bootstrap_admin(
     await couch.db.put_doc(settings.couchdb_db, user)
     await couch.db.put_doc(settings.couchdb_db, membership)
     return user
+
+
+async def create_user_direct(instance_id: str, email: str, name: str, password: str, role: str) -> dict:
+    if role not in VALID_ROLES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role: {role}")
+    existing = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": email})
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User with this email already exists")
+    user_id = secrets.token_hex(8)
+    user = {
+        "_id": f"user:{user_id}",
+        "type": "user",
+        "email": email,
+        "name": name,
+        "password_hash": hash_password(password),
+        "status": "active",
+        "default_currency": "EUR",
+        "created_at": utcnow(),
+    }
+    membership = {
+        "_id": f"membership:{instance_id}:{user_id}",
+        "type": "membership",
+        "instance_id": instance_id,
+        "user_id": user_id,
+        "role": role,
+    }
+    await couch.db.put_doc(settings.couchdb_db, user)
+    await couch.db.put_doc(settings.couchdb_db, membership)
+    return user
+
+
+async def set_user_status(user_id: str, status: str) -> dict:
+    if status not in ("active", "suspended"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid status")
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
+    doc["status"] = status
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return doc
+
+
+async def change_role(instance_id: str, user_id: str, role: str) -> dict:
+    if role not in VALID_ROLES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid role: {role}")
+    memberships = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "membership", "instance_id": instance_id, "user_id": user_id}
+    )
+    if not memberships:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
+    membership = memberships[0]
+    membership["role"] = role
+    await couch.db.put_doc(settings.couchdb_db, membership)
+    return membership
+
+
+async def approve_invite(invite_id: str, instance_id: str) -> dict:
+    invites = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "invite", "_id": invite_id, "instance_id": instance_id}
+    )
+    if not invites:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found")
+    invite = invites[0]
+    if invite["status"] != "pending_approval":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Invite is not pending approval")
+    invite["status"] = "pending"
+    await couch.db.put_doc(settings.couchdb_db, invite)
+    return invite
+
+
+async def create_password_reset(email: str) -> tuple[str, bool]:
+    users = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": email})
+    if not users:
+        return "", False
+    user = users[0]
+    token = new_token()
+    reset = {
+        "_id": f"password_reset:{secrets.token_hex(8)}",
+        "type": "password_reset",
+        "instance_id": user.get("instance_id", settings.default_instance),
+        "user_id": user["_id"].removeprefix("user:"),
+        "token_hash": token_hash(token),
+        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
+        "created_at": utcnow(),
+    }
+    await couch.db.put_doc(settings.couchdb_db, reset)
+    return token, True
+
+
+async def confirm_password_reset(token: str, password: str) -> dict:
+    matches = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "password_reset", "token_hash": token_hash(token)}
+    )
+    if not matches:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset token")
+    reset = matches[0]
+    if datetime.fromisoformat(reset["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset token expired")
+    user = await couch.db.get_doc(settings.couchdb_db, f"user:{reset['user_id']}")
+    user["password_hash"] = hash_password(password)
+    await couch.db.put_doc(settings.couchdb_db, user)
+    await couch.db.delete_doc(settings.couchdb_db, reset["_id"])
+    return user
+
+
+async def upsert_oidc_user(instance_id: str, email: str, name: str) -> dict:
+    users = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": email})
+    if users:
+        user = users[0]
+        if user.get("status") != "active":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is deactivated")
+        if name and name != user.get("name"):
+            user["name"] = name
+            await couch.db.put_doc(settings.couchdb_db, user)
+        user_id = user["_id"].removeprefix("user:")
+        memberships = await couch.db.find_docs(
+            settings.couchdb_db, {"type": "membership", "instance_id": instance_id, "user_id": user_id}
+        )
+        if not memberships:
+            await couch.db.put_doc(
+                settings.couchdb_db,
+                {
+                    "_id": f"membership:{instance_id}:{user_id}",
+                    "type": "membership",
+                    "instance_id": instance_id,
+                    "user_id": user_id,
+                    "role": settings.oidc_default_role,
+                },
+            )
+        return user
+    random_pw = secrets.token_urlsafe(24)
+    return await create_user_direct(
+        instance_id, email, name or email, random_pw, settings.oidc_default_role
+    )
