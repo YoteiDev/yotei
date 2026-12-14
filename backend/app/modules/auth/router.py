@@ -312,9 +312,10 @@ async def oidc_login():
     return RedirectResponse(authorize_url())
 
 
-@router.get("/oidc/callback", response_model=TokenResponse)
+@router.get("/oidc/callback")
 async def oidc_callback(
     code: str,
+    web: int = 0,
     instance_id: str = Depends(get_instance_id),
 ):
     from .oidc import exchange_code
@@ -324,7 +325,12 @@ async def oidc_callback(
     if not email:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OIDC token has no email")
     user = await service.upsert_oidc_user(instance_id, email, payload.get("name") or "")
-    return TokenResponse(access_token=create_access_token(user["_id"].removeprefix("user:")))
+    token = create_access_token(user["_id"].removeprefix("user:"))
+    if web:
+        resp = RedirectResponse(url="/admin/", status_code=status.HTTP_303_SEE_OTHER)
+        resp.set_cookie("yotei_token", token, httponly=True, samesite="lax")
+        return resp
+    return TokenResponse(access_token=token)
 
 
 @router.patch("/me", response_model=UserPublic)

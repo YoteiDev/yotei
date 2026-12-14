@@ -23,8 +23,13 @@
             </div>
             <button type="submit" class="btn btn-primary w-100">Anmelden</button>
           </form>
+          {% if oidc_enabled %}
+          <div class="hr-text my-3">oder</div>
+          <a href="/admin/login/oidc" class="btn btn-outline-secondary w-100">Mit SSO anmelden (OIDC)</a>
+          {% endif %}
         </div>
       </div>
+      <p class="text-center mt-3"><a href="/status">Öffentliche Statusseite</a></p>
     </div>
   </div>
 </body>
