@@ -3,18 +3,29 @@
 ## Stack-Entscheidungen
 
 - **Backend:** FastAPI (Python 3.11+), modularer Monolith. Domain-Router unter `backend/app/modules/*`.
-- **Datenbank:** CouchDB. Alle Dokumente tragen `instance_id` (Mandantenfähigkeit auf Instance-Ebene).
-- **Sync:** CouchDB Lite im Flutter-Client repliziert über ein Sync-Gateway in FastAPI. CouchDB ist nie direkt aus dem Internet erreichbar.
-- **Frontend:** Flutter (Android + iOS aus einer Codebase), Dark Mode default, Offline-First.
-- **Auth:** Session-Cookies (Web) + Bearer (App), später OIDC und Passkeys/WebAuthN. Bis dahin `DEV_INSECURE_AUTH` (nur lokales Dev).
-- **Plugins:** Registry in `app/core/plugins.py`; ein Plugin ist ein Modul in `app/plugins_impl/*` mit `plugin = Plugin(name=..., router=...)`.
+- **Datenbank:** CouchDB, **rein intern** (kein Port-Mapping in `docker-compose.yml`, nur API ist exponiert). Alle Dokumente tragen `instance_id`.
+- **Sync:** Flutter-App (CouchDB Lite) repliziert über das **FastAPI-Gateway** (`/v1/sync/*`: `_changes`, `_bulk_docs`, `_bulk_get`, `_revs_diff`) mit JWT-Auth und Instance-Filter. CouchDB ist nie direkt erreichbar.
+- **Frontend:** Flutter (Android + iOS), Dark Mode default, Offline-First.
+- **Adminpanel:** FastAPI + Jinja2-Templates auf **Tabler.io** (lokal vendored unter `app/static/vendor/tabler/`), Session-Cookie-Auth.
+- **Plugins:** Registry in `app/core/plugins.py`; Plugins liegen in `app/plugins_impl/*`.
+- **CI/CD:** `.github/workflows/` — backend-ci (ruff+pytest), docker-ci (compose validate + image build), frontend-ci (flutter analyze/test), branch-name (Branch-Schema), release (GHCR-Publish auf `v*.*.*` Tags).
+- **Branch-Namen:** `<MajorVersion>/<FunctionBlock>/<SubFunctionBlock>` (siehe `CONTRIBUTING.md`), z. B. `0/auth/invites`.
+
+## Auth (einladungsbasiert, kein offenes Registrieren)
+
+- Passwörter: Argon2 (`argon2-cffi`); Tokens: JWT (HS256, `SECRET_KEY`), als Bearer (App) oder HttpOnly-Cookie `yotei_token` (Adminpanel).
+- Es gibt **keinen** öffentlichen Registrierungs-Endpunkt (per Test abgesichert: `test_no_public_registration_route`).
+- **Bootstrap:** `POST /v1/auth/bootstrap` mit `BOOTSTRAP_TOKEN` legt den ersten Admin einer Instance an — nur einmal pro Instance möglich.
+- **Einladungen:** Admin legt Invite an (`POST /v1/auth/invites`, Rolle admin/member/viewer, 72 h gültig, Token wird nur gehasht gespeichert und einmalig angezeigt). Annahme: `POST /v1/auth/invites/accept` (Token + Name + Passwort) → User + Membership. Widerruf: `POST /v1/auth/invites/{id}/revoke`.
+- **RBAC:** `require_instance_role(...)` prüft die Membership-Rolle der aktuellen Instance (`X-Instance-ID`).
 
 ## Dokumentmodell (CouchDB, Feld `type`)
 
 | Typ | Inhalt |
 |---|---|
-| `instance` | Tenant, Settings, Rollen-Konfiguration |
-| `user` / `membership` | User + Rolle pro Instance |
+| `user` | E-Mail, Name, Argon2-Hash, Status (active/suspended) |
+| `membership` | user ↔ instance, Rolle |
+| `invite` | Einladungs-Token-Hash, Rolle, Ablauf, Status (pending/accepted/revoked) |
 | `trip` | Reise mit Phase (`planning → pre_trip → during → pre_return → history`) |
 | `participant` | User ↔ Trip, Trip-Rolle, Zahlungsanteil |
 | `poi` | Ort / Restaurant / Aktivität (`category`), Geo, Bewertungen |
@@ -24,34 +35,32 @@
 | `expense` + `expense_item` | **Append-only Ledger**: Ort, Zeit, Währung, Bezahler, Verbraucher/Splits pro Artikel, Beleg als Attachment |
 | `settlement` | Schuldenausgleich zwischen Teilnehmern |
 | `appointment` | Check-ins, Tickets, Termine |
-| `idea` | Ideenspeicher (Share-Intents: YouTube/Instagram/TikTok/Generic mit Metadaten), Status `inbox → assigned` |
+| `idea` | Ideenspeicher (Share-Intents), Status `inbox → assigned` |
 | `audit_log` | Änderungsprotokoll |
 
 ## Money / Kostenverrechnung
 
-CouchDB hat keine dokumentübergreifenden Transaktionen. Deshalb: Ausgaben sind ein **append-only Ledger** (`expense`, `expense_item`, `settlement` werden nie überschrieben). Offene Schulden werden deterministisch aus dem Ledger berechnet (clientseitig und serverseitig), nie als gespeicherter Kontostand. Beträge als Integer (Minor Units), Währung pro Trip.
+Append-only Ledger (`expense`, `expense_item`, `settlement` werden nie überschrieben). Offene Schulden werden deterministisch aus dem Ledger berechnet, nie als gespeicherter Kontostand. Beträge als Integer (Minor Units), Währung pro Trip.
 
-## Sync & Konflikte
+## Sync & Merge-Strategien (`app/modules/sync/merge.py`)
 
-- Append-only-Dokumente (Expenses, Audit, Settlements): alle Revisionen bleiben erhalten, Auswertung reihenfolge-unabhängig.
-- Packliste `checked`: Union-Merge (gepackt, wenn in irgendeiner Revision gepackt).
-- Einfache Felder: Last-Writer-Wins.
-- Phasenwechsel der Reise werden serverseitig validiert (State-Machine).
+- `append_only`: alle Revisionen bleiben erhalten (Expenses, Audit, Settlements)
+- `union_checked`: Packlisten-Items gelten als gepackt, wenn in irgendeiner Revision gepackt
+- `lww`: Last-Writer-Wins für einfache Felder (Zeitstempel)
 
 ## Share-Intents / Ideenspeicher
 
-`POST /v1/ideas/ingest {url, trip_id?}` erkennt die Plattform serverseitig (YouTube oEmbed, sonst OpenGraph), legt ein `idea`-Dokument an (Dedup via kanonische URL). Videos werden **nicht heruntergeladen**, nur Link + Metadaten + Thumbnail (Attachment).
+`POST /v1/ideas/ingest {url, trip_id?}` — Plattform-Erkennung + Metadaten (YouTube oEmbed, sonst OpenGraph), Dedup via kanonische URL. Videos werden nicht heruntergeladen.
 
 ## Backup / Restore / Export (Instance-Ebene)
 
-- Backup: CouchDB-Replikation auf interne Backup-DB (zeitgesteuert) inkl. Attachments, plus Volume-Snapshot.
+- Backup: CouchDB-Replikation auf interne Backup-DB (inkl. Attachments) + Volume-Snapshot (`couchdb_data`).
 - Export/Import: Replikation → JSON-Dump pro Instance; Import mit ID-Remapping.
 
 ## Nächste Schritte
 
-1. Auth (Session/OIDC/Passkeys) in `app/core/auth.py`
-2. Trips: Phasen-State-Machine, Teilnehmer, Termine
-3. POIs/Stays/Flights, Packlisten
-4. Expense-Ledger + Splits + Schulden-Anzeige
-5. Adminpanel (Web) + Audit
-6. Plugins: Wetter, Währung, OCR, Maps, Languagepacks
+1. Trips: Phasen-State-Machine, Teilnehmer, Termine, Itinerary
+2. POIs/Stays/Flights, Packlisten
+3. Expense-Ledger + Splits + Schulden-Anzeige
+4. OIDC + Passkeys/WebAuthN in der Auth
+5. Plugins: Wetter, Währung, OCR, Maps, Languagepacks

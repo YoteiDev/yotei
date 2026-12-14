@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-4">Einladung erstellt</h1>
+<div class="card">
+  <div class="card-body">
+    <p>Einladung für <strong>{{ email }}</strong> (Rolle: {{ role }}) wurde angelegt.</p>
+    <p>Der Einladungs-Token wird nur einmal angezeigt:</p>
+    <pre class="bg-secondary text-white p-2 rounded">{{ token }}</pre>
+    <p class="text-secondary">Zum Annehmen: <code>POST /v1/auth/invites/accept</code> mit diesem Token, Name und Passwort.</p>
+    <a class="btn btn-primary" href="/admin/users">Zurück zu Benutzer</a>
+  </div>
+</div>
+{% endblock %}

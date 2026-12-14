@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-4">Dashboard</h1>
+<div class="row row-cards">
+  <div class="col-sm-6 col-lg-4">
+    <div class="card card-sm">
+      <div class="card-body">
+        <div class="fs-3 fw-bold">{{ stats.trips }}</div>
+        <div class="text-secondary">Reisen</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="card card-sm">
+      <div class="card-body">
+        <div class="fs-3 fw-bold">{{ stats.ideas }}</div>
+        <div class="text-secondary">Ideen</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="card card-sm">
+      <div class="card-body">
+        <div class="fs-3 fw-bold">{{ stats.users }}</div>
+        <div class="text-secondary">Benutzer</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="mt-4">
+  <a class="btn btn-primary" href="/admin/users">Benutzer verwalten</a>
+</div>
+{% endblock %}

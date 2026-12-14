@@ -1,18 +1,22 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
+from .core import couch
 from .core.config import settings
-from .core.couch import ensure_db
 from .core.plugins import load_plugins
 from .modules.admin.router import router as admin_router
+from .modules.adminpanel.router import router as adminpanel_router
+from .modules.auth.router import router as auth_router
 from .modules.ideas.router import router as ideas_router
+from .modules.sync.router import router as sync_router
 from .modules.trips.router import router as trips_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await ensure_db(settings.couchdb_db)
+    await couch.db.ensure_db(settings.couchdb_db)
     yield
 
 
@@ -24,7 +28,11 @@ async def health() -> dict:
     return {"status": "ok"}
 
 
+app.include_router(auth_router)
 app.include_router(trips_router)
 app.include_router(ideas_router)
+app.include_router(sync_router)
 app.include_router(admin_router)
+app.include_router(adminpanel_router)
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
 load_plugins(app)
