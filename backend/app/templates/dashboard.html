@@ -2,32 +2,55 @@
 {% block content %}
 <h1 class="mb-4">Dashboard</h1>
 <div class="row row-cards">
-  <div class="col-sm-6 col-lg-4">
+  {% for key, count in counts.items() %}
+  <div class="col-sm-6 col-lg-3">
     <div class="card card-sm">
       <div class="card-body">
-        <div class="fs-3 fw-bold">{{ stats.trips }}</div>
-        <div class="text-secondary">Reisen</div>
+        <div class="fs-3 fw-bold">{{ count }}</div>
+        <div class="text-secondary">{{ key }}</div>
       </div>
     </div>
   </div>
-  <div class="col-sm-6 col-lg-4">
+  {% endfor %}
+</div>
+{% if phases %}
+<h3 class="mt-4">Reisen nach Phase</h3>
+<div class="row row-cards">
+  {% for phase, count in phases.items() %}
+  <div class="col-sm-6 col-lg-2">
     <div class="card card-sm">
       <div class="card-body">
-        <div class="fs-3 fw-bold">{{ stats.ideas }}</div>
-        <div class="text-secondary">Ideen</div>
+        <div class="fs-4 fw-bold">{{ count }}</div>
+        <div class="text-secondary">{{ phase }}</div>
       </div>
     </div>
   </div>
-  <div class="col-sm-6 col-lg-4">
-    <div class="card card-sm">
-      <div class="card-body">
-        <div class="fs-3 fw-bold">{{ stats.users }}</div>
-        <div class="text-secondary">Benutzer</div>
-      </div>
-    </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% if trips %}
+<h3 class="mt-4">Reisen</h3>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table card-table table-vcenter">
+      <thead><tr><th>Titel</th><th>Phase</th><th>Von</th><th>Bis</th></tr></thead>
+      <tbody>
+        {% for t in trips %}
+        <tr>
+          <td>{{ t.title }}</td>
+          <td>{{ t.phase }}</td>
+          <td>{{ t.start_date or "" }}</td>
+          <td>{{ t.end_date or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
+{% endif %}
 <div class="mt-4">
   <a class="btn btn-primary" href="/admin/users">Benutzer verwalten</a>
+  <a class="btn btn-outline-secondary" href="/admin/settings">Einstellungen</a>
+  <a class="btn btn-outline-secondary" href="/status" target="_blank">Status</a>
 </div>
 {% endblock %}

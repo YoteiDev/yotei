@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-4">Plugins</h1>
+{% for p in plugins %}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="d-flex justify-content-between">
+      <h3 class="card-title">{{ p.name }} <small class="text-secondary">v{{ p.version }}</small></h3>
+      {% if p.enabled %}<span class="badge bg-success">aktiv</span>{% else %}<span class="badge bg-secondary">aus</span>{% endif %}
+    </div>
+    <p class="text-secondary">{{ p.description }}</p>
+    <p class="text-secondary">Hooks: {{ p.hooks | join(", ") }}</p>
+    <div class="d-flex gap-2 mb-2">
+      <form method="post" action="/admin/plugins/{{ p.name }}/toggle">
+        <input type="hidden" name="enable" value="{{ 'false' if p.enabled else 'true' }}">
+        <button class="btn btn-sm {% if p.enabled %}btn-danger{% else %}btn-success{% endif %}">
+          {% if p.enabled %}Deaktivieren{% else %}Aktivieren{% endif %}
+        </button>
+      </form>
+    </div>
+    <form method="post" action="/admin/plugins/{{ p.name }}/settings">
+      <textarea name="settings_json" class="form-control font-monospace mb-2" rows="5">{{ p.settings_json }}</textarea>
+      <button class="btn btn-sm btn-primary">Settings speichern</button>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}
