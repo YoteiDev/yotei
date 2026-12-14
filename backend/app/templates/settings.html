@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-4">Einstellungen</h1>
+<div class="card mb-4">
+  <div class="card-body">
+    <h3 class="card-title">Instanz-Einstellungen (JSON)</h3>
+    <form method="post" action="/admin/settings">
+      <textarea name="settings_json" class="form-control font-monospace" rows="6">{{ settings_json }}</textarea>
+      <button class="btn btn-primary mt-2">Speichern</button>
+    </form>
+    <p class="text-secondary mt-2">Login: lokal (E-Mail/Passwort) ist aktiv; SSO/OIDC ist
+      {% if oidc_enabled %}<span class="badge bg-success">aktiv</span>{% else %}<span class="badge bg-secondary">deaktiviert</span>{% endif %}
+      (über OIDC_* in .env).</p>
+  </div>
+</div>
+<div class="card mb-4">
+  <div class="card-header">Backup / Export / Import</div>
+  <div class="card-body">
+    <div class="d-flex gap-2 flex-wrap">
+      <form method="post" action="/admin/backups"><button class="btn btn-primary">Backup erstellen</button></form>
+      <a class="btn btn-outline-secondary" href="/admin/export">Export herunterladen</a>
+      <form method="post" action="/admin/import" enctype="multipart/form-data" class="d-flex gap-2">
+        <input type="file" name="file" class="form-control" required>
+        <select name="mode" class="form-select"><option value="merge">merge</option><option value="replace">replace</option></select>
+        <button class="btn btn-outline-primary">Import</button>
+      </form>
+    </div>
+    {% if backups %}
+    <table class="table card-table mt-3">
+      <thead><tr><th>Erstellt</th><th>Docs</th><th></th></tr></thead>
+      <tbody>
+        {% for b in backups %}
+        <tr>
+          <td>{{ b.created_at }}</td><td>{{ b.doc_count }}</td>
+          <td>
+            <form method="post" action="/admin/backups/{{ b._id.split(':')[1] }}/restore">
+              <input type="hidden" name="mode" value="replace">
+              <button class="btn btn-sm btn-warning">Restore</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+</div>
+<div class="card">
+  <div class="card-header">Audit-Log (letzte 50)</div>
+  <table class="table card-table">
+    <thead><tr><th>Zeit</th><th>Aktion</th><th>Actor</th><th>Ziel</th><th>Details</th></tr></thead>
+    <tbody>
+      {% for a in audits %}
+      <tr>
+        <td>{{ a.created_at }}</td><td>{{ a.action }}</td><td>{{ a.actor_id }}</td><td>{{ a.target_id }}</td>
+        <td><code>{{ a.details }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

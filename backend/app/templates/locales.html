@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-4">Sprachen (Languagepacks)</h1>
+{% for l in locales %}
+<div class="card mb-3">
+  <div class="card-body">
+    <h3 class="card-title">Locale: {{ l.locale }}</h3>
+    <form method="post" action="/admin/locales/{{ l.locale }}/overrides">
+      <textarea name="overrides_json" class="form-control font-monospace mb-2" rows="6">{{ l.overrides_json }}</textarea>
+      <button class="btn btn-sm btn-primary">Overrides speichern</button>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}
