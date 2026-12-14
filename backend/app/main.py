@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -11,6 +12,7 @@ from .modules.adminpanel.router import router as adminpanel_router
 from .modules.auth.router import router as auth_router
 from .modules.expenses.router import router as expenses_router
 from .modules.ideas.router import router as ideas_router
+from .modules.media.router import router as media_router
 from .modules.places.router import router as places_router
 from .modules.ratings.router import router as ratings_router
 from .modules.sync.router import router as sync_router
@@ -35,10 +37,14 @@ app.include_router(auth_router)
 app.include_router(trips_router)
 app.include_router(expenses_router)
 app.include_router(ideas_router)
+app.include_router(media_router)
 app.include_router(places_router)
 app.include_router(ratings_router)
 app.include_router(sync_router)
 app.include_router(admin_router)
 app.include_router(adminpanel_router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+if settings.storage_backend == "local":
+    Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+    app.mount("/media", StaticFiles(directory=settings.storage_dir), name="media")
 load_plugins(app)

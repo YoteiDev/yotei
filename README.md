@@ -21,10 +21,14 @@ Vacation planning and management app (WIP).
 ## Quickstart
 
 ```bash
+cp .env.example .env   # anpassen (Secrets, Storage-Backend)
 docker compose up --build
 # API + OpenAPI docs: http://localhost:8000/docs
-# Adminpanel: http://localhost:8000/admin (erster Admin via BOOTSTRAP_TOKEN, siehe docs)
+# Adminpanel: http://localhost:8000/admin (erster Admin via BOOTSTRAP_TOKEN in .env)
 ```
+
+Alle Environment-Variablen liegen in `.env` (nur `.env.example` ist committed).
+Fotos/Videos: `STORAGE_BACKEND=local` (Volume, Auslieferung über `/media`) oder `s3` (S3-kompatibel, boto3-Extra `s3`).
 
 ## Tests
 
