@@ -19,12 +19,16 @@ class ParticipantRole(str, Enum):
 
 class TripCreate(BaseModel):
     title: str
+    description: str | None = None
+    labels: list[str] = []
     start_date: str | None = None
     end_date: str | None = None
 
 
 class TripUpdate(BaseModel):
     title: str | None = None
+    description: str | None = None
+    labels: list[str] | None = None
     start_date: str | None = None
     end_date: str | None = None
 
@@ -34,6 +38,8 @@ class Trip(BaseModel):
     type: str = "trip"
     instance_id: str
     title: str
+    description: str | None = None
+    labels: list[str] = []
     start_date: str | None = None
     end_date: str | None = None
     phase: TripPhase = TripPhase.PLANNING

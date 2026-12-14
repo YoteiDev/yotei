@@ -5,48 +5,70 @@ from pydantic import BaseModel, Field
 
 class PoiCategory(str, Enum):
     PLACE = "place"
+    HOTEL = "hotel"
     RESTAURANT = "restaurant"
     ACTIVITY = "activity"
+    SHOP = "shop"
     SIGHT = "sight"
-    HOTEL = "hotel"
+
+
+class PoiNote(BaseModel):
+    text: str
+    author_id: str
+    created_at: str
 
 
 class PoiCreate(BaseModel):
     name: str
     category: PoiCategory = PoiCategory.PLACE
+    country: str
+    city: str
     address: str | None = None
     latitude: float | None = None
     longitude: float | None = None
-    opening_hours: str | None = None
-    website: str | None = None
-    notes: str | None = None
-    trip_id: str | None = None
+    link: str | None = None
+    parent_id: str | None = None
+    trip_ids: list[str] = []
+    group_labels: list[str] = []
+    details: dict = {}
 
 
 class PoiUpdate(BaseModel):
     name: str | None = None
     category: PoiCategory | None = None
+    country: str | None = None
+    city: str | None = None
     address: str | None = None
     latitude: float | None = None
     longitude: float | None = None
-    opening_hours: str | None = None
-    website: str | None = None
-    notes: str | None = None
+    link: str | None = None
+    visited: bool | None = None
+    parent_id: str | None = None
+    trip_ids: list[str] | None = None
+    group_labels: list[str] | None = None
+    details: dict | None = None
 
 
 class Poi(BaseModel):
     id: str
     type: str = "poi"
     instance_id: str
-    trip_id: str | None = None
     name: str
     category: PoiCategory = PoiCategory.PLACE
+    country: str
+    city: str
     address: str | None = None
     latitude: float | None = None
     longitude: float | None = None
-    opening_hours: str | None = None
-    website: str | None = None
-    notes: str | None = None
+    link: str | None = None
+    visited: bool = False
+    parent_id: str | None = None
+    trip_ids: list[str] = []
+    group_labels: list[str] = []
+    photos: list[str] = []
+    notes: list[PoiNote] = []
+    details: dict = {}
+    created_at: str
 
 
 class StayCreate(BaseModel):
@@ -87,6 +109,11 @@ class FlightCreate(BaseModel):
     price: int | None = Field(default=None, gt=0)
     currency: str = "EUR"
     create_expense: bool = False
+    documents: list[str] = []
+    international: bool = False
+    airline: str | None = None
+    ticket_type: str | None = None
+    lounge_access: bool = False
 
 
 class Flight(BaseModel):
@@ -99,6 +126,11 @@ class Flight(BaseModel):
     price: int | None = None
     currency: str
     expense_id: str | None = None
+    documents: list[str] = []
+    international: bool = False
+    airline: str | None = None
+    ticket_type: str | None = None
+    lounge_access: bool = False
 
 
 class ItineraryItemCreate(BaseModel):

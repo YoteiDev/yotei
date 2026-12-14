@@ -53,31 +53,8 @@ async def get_prefs(
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
 ) -> UserPrefs:
-    prefs = await couch.db.find_docs(
-        settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
-    )
-    selected = prefs[0].get("selected_trip_id") if prefs else None
-    if not selected:
-        active = await trips_service.active_trip(instance_id, date.today())
-        selected = active["_id"] if active else None
-    return UserPrefs(selected_trip_id=selected)
-
-
-@router.put("/me/prefs", response_model=UserPrefs)
-async def put_prefs(
-    payload: UserPrefs,
-    instance_id: str = Depends(get_instance_id),
-    user: User = Depends(get_current_user),
-) -> UserPrefs:
-    doc = {
-        "_id": f"user_pref:{instance_id}:{user.id}",
-        "type": "user_pref",
-        "instance_id": instance_id,
-        "user_id": user.id,
-        "selected_trip_id": payload.selected_trip_id,
-    }
-    await couch.db.put_doc(settings.couchdb_db, doc)
-    return payload
+    active = await trips_service.active_trip(instance_id, date.today())
+    return UserPrefs(selected_trip_id=active["_id"] if active else None)
 
 
 @router.post("/bootstrap", response_model=UserPublic, status_code=201)
@@ -104,7 +81,10 @@ async def create_invite_endpoint(
     instance_id: str = Depends(get_instance_id),
     _admin: User = Depends(require_instance_role("admin")),
 ) -> InvitePublic:
-    invite, _token = await create_invite(instance_id, payload.email, payload.role, created_by=_admin.id)
+    invite, _token = await create_invite(
+        instance_id, payload.email, payload.role, created_by=_admin.id,
+        trip_id=payload.trip_id, trip_role=payload.trip_role,
+    )
     return InvitePublic(
         id=invite["_id"],
         email=invite["email"],

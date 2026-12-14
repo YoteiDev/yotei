@@ -14,6 +14,8 @@ class TokenResponse(BaseModel):
 class InviteCreate(BaseModel):
     email: EmailStr
     role: str = "member"
+    trip_id: str | None = None
+    trip_role: str = "editor"
 
 
 class InvitePublic(BaseModel):

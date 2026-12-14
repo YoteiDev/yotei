@@ -41,10 +41,14 @@ async def create_trip(
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
 ) -> Trip:
+    if user.roles.get(instance_id) not in ("admin", "trip_creator"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requires admin or trip_creator role")
     trip = Trip(
         id=f"trip:{uuid.uuid4()}",
         instance_id=instance_id,
         title=payload.title,
+        description=payload.description,
+        labels=payload.labels,
         start_date=payload.start_date,
         end_date=payload.end_date,
         phase=TripPhase.PLANNING,
@@ -66,6 +70,16 @@ async def list_trips(
     if phase:
         trips = [t for t in trips if t.get("phase") == phase.value]
     return [Trip(**service.doc_to_model(t, Trip)) for t in trips]
+
+
+@router.get("/labels")
+async def list_trip_labels(
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> dict:
+    trips = await couch.db.find_docs(settings.couchdb_db, {"type": "trip", "instance_id": instance_id})
+    labels = sorted({label for t in trips for label in (t.get("labels") or [])})
+    return {"labels": labels}
 
 
 @router.get("/active", response_model=dict)
@@ -108,7 +122,7 @@ async def update_trip(
     user: User = Depends(get_current_user),
 ) -> Trip:
     service.ensure_writable(trip)
-    for field in ("title", "start_date", "end_date"):
+    for field in ("title", "description", "labels", "start_date", "end_date"):
         value = getattr(payload, field)
         if value is not None:
             trip[field] = value

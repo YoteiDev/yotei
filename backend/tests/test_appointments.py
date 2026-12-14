@@ -79,7 +79,14 @@ def test_stay_creates_checkin_checkout_appointments(fake_db, monkeypatch):
     headers, trip = _setup(fake_db, monkeypatch)
     poi = client.post(
         "/v1/pois",
-        json={"name": "Hotel Artemide", "category": "hotel", "address": "Via Nazionale", "trip_id": trip["id"]},
+        json={
+            "name": "Hotel Artemide",
+            "category": "hotel",
+            "country": "IT",
+            "city": "Rom",
+            "address": "Via Nazionale",
+            "trip_ids": [trip["id"]],
+        },
         headers=headers,
     ).json()
     client.post(

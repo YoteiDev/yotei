@@ -155,6 +155,11 @@ async def trip_overview(instance_id: str, trip_id: str, today: date) -> dict:
         docs = await couch.db.find_docs(
             settings.couchdb_db, {"type": doc_type, "trip_id": trip_id}
         )
+        if doc_type == "poi":
+            docs = [
+                d for d in await couch.db.find_docs(settings.couchdb_db, {"type": "poi", "instance_id": instance_id})
+                if trip_id in (d.get("trip_ids") or [])
+            ]
         counts[doc_type] = len(docs)
     return {
         "trip": trip,
