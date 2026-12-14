@@ -1,0 +1,16 @@
+name: Branch naming
+
+on:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate head branch matches <MajorVersion>/<FunctionBlock>[/<SubFunctionBlock>]
+        run: |
+          branch="${{ github.head_ref }}"
+          if ! echo "$branch" | grep -Eq '^[0-9]+/[a-z0-9-]+(/[a-z0-9-]+)?$'; then
+            echo "Branch '$branch' must match <MajorVersion>/<FunctionBlock>[/<SubFunctionBlock>] (see CONTRIBUTING.md)"
+            exit 1
+          fi
