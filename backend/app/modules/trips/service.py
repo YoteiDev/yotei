@@ -126,6 +126,44 @@ async def set_phase(trip: dict, new_phase: TripPhase, actor: User) -> dict:
     return trip
 
 
+async def active_trip(instance_id: str, today: date) -> dict | None:
+    trips = await couch.db.find_docs(settings.couchdb_db, {"type": "trip", "instance_id": instance_id})
+    if not trips:
+        return None
+    during = [t for t in trips if t.get("phase") == TripPhase.DURING.value]
+    if during:
+        return min(during, key=lambda t: t.get("start_date") or "9999")
+    upcoming = [
+        t
+        for t in trips
+        if t.get("phase") != TripPhase.HISTORY.value
+        and suggested_phase(t.get("start_date"), t.get("end_date"), today)
+        in (TripPhase.PRE_TRIP, TripPhase.DURING)
+    ]
+    if upcoming:
+        return min(upcoming, key=lambda t: t.get("start_date") or "9999")
+    return None
+
+
+async def trip_overview(instance_id: str, trip_id: str, today: date) -> dict:
+    trip = await get_trip_or_404(trip_id, instance_id)
+    participants = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "participant", "trip_id": trip_id}
+    )
+    counts = {}
+    for doc_type in ("poi", "stay", "flight", "itinerary_item", "expense", "rating"):
+        docs = await couch.db.find_docs(
+            settings.couchdb_db, {"type": doc_type, "trip_id": trip_id}
+        )
+        counts[doc_type] = len(docs)
+    return {
+        "trip": trip,
+        "phase_suggestion": suggested_phase(trip.get("start_date"), trip.get("end_date"), today).value,
+        "participants": participants,
+        "counts": counts,
+    }
+
+
 async def auto_advance(instance_id: str, today: date) -> list[dict]:
     trips = await couch.db.find_docs(settings.couchdb_db, {"type": "trip", "instance_id": instance_id})
     changed = []
