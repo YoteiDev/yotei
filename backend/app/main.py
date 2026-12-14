@@ -17,6 +17,7 @@ from .modules.ideas.router import router as ideas_router
 from .modules.media.router import router as media_router
 from .modules.packing.router import router as packing_router
 from .modules.places.router import router as places_router
+from .modules.plugins.router import router as plugins_router
 from .modules.ratings.router import router as ratings_router
 from .modules.sync.router import router as sync_router
 from .modules.trips.router import router as trips_router
@@ -45,6 +46,7 @@ app.include_router(ideas_router)
 app.include_router(packing_router)
 app.include_router(media_router)
 app.include_router(places_router)
+app.include_router(plugins_router)
 app.include_router(ratings_router)
 app.include_router(sync_router)
 app.include_router(admin_router)
