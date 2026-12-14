@@ -1,21 +1,32 @@
 import hmac
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi.responses import RedirectResponse
 
 from ...core import couch
-from ...core.auth import User, get_current_user
+from ...core.auth import User, get_current_user, load_roles
 from ...core.config import settings
 from ...core.deps import get_instance_id, require_instance_role
+from ...core.mail import mail_configured, send_mail
 from ...core.security import create_access_token, verify_password
+from ...core.storage import get_storage
 from ..trips import service as trips_service
+from . import service
 from .schemas import (
     BootstrapRequest,
     InviteAccept,
     InviteCreate,
     InvitePublic,
     LoginRequest,
+    NotificationPrefs,
+    PasswordResetConfirm,
+    PasswordResetRequest,
+    ProfileUpdate,
     TokenResponse,
+    UserAdminPublic,
+    UserAdminUpdate,
+    UserCreate,
     UserPrefs,
     UserPublic,
 )
@@ -79,12 +90,41 @@ async def bootstrap(payload: BootstrapRequest) -> UserPublic:
 async def create_invite_endpoint(
     payload: InviteCreate,
     instance_id: str = Depends(get_instance_id),
-    _admin: User = Depends(require_instance_role("admin")),
+    user: User = Depends(get_current_user),
 ) -> InvitePublic:
+    is_admin = user.roles.get(instance_id) == "admin"
+    require_approval = False
+    if not is_admin:
+        if payload.trip_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only admins can create server-wide invites",
+            )
+        if payload.trip_role != "viewer":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Trip owners can only invite guests (viewer); editor invites need an admin",
+            )
+        from ..trips import service as trips_service
+
+        trip = await trips_service.get_trip_or_404(payload.trip_id, instance_id)
+        role = await trips_service.trip_role(user, trip)
+        if role != "owner":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the trip owner can invite to this trip",
+            )
+        require_approval = True
     invite, _token = await create_invite(
-        instance_id, payload.email, payload.role, created_by=_admin.id,
-        trip_id=payload.trip_id, trip_role=payload.trip_role,
+        instance_id, payload.email, payload.role, created_by=user.id,
+        trip_id=payload.trip_id, trip_role=payload.trip_role, require_approval=require_approval,
     )
+    if mail_configured():
+        send_mail(
+            payload.email,
+            "Yotei Einladung",
+            "Du wurdest eingeladen. Annahme: POST /v1/auth/invites/accept (Token wird separat mitgeteilt).",
+        )
     return InvitePublic(
         id=invite["_id"],
         email=invite["email"],
@@ -137,3 +177,230 @@ async def revoke_invite(
 async def accept_invite_endpoint(payload: InviteAccept) -> TokenResponse:
     user = await accept_invite(payload.token, payload.name, payload.password, payload.default_currency)
     return TokenResponse(access_token=create_access_token(user["_id"].removeprefix("user:")))
+
+
+@router.get("/users", response_model=list[UserAdminPublic])
+async def list_users(
+    instance_id: str = Depends(get_instance_id),
+    _admin: User = Depends(require_instance_role("admin")),
+) -> list[UserAdminPublic]:
+    users = await couch.db.find_docs(settings.couchdb_db, {"type": "user"})
+    memberships = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "membership", "instance_id": instance_id}
+    )
+    role_by_user = {m["user_id"]: m["role"] for m in memberships}
+    participants = await couch.db.find_docs(settings.couchdb_db, {"type": "participant"})
+    trips_by_user: dict[str, int] = {}
+    for p in participants:
+        trips_by_user[p["user_id"]] = trips_by_user.get(p["user_id"], 0) + 1
+    return [
+        UserAdminPublic(
+            id=u["_id"].removeprefix("user:"),
+            email=u["email"],
+            name=u.get("name", ""),
+            status=u.get("status", "active"),
+            avatar_url=u.get("avatar_url"),
+            role=role_by_user.get(u["_id"].removeprefix("user:"), "-"),
+            trips_count=trips_by_user.get(u["_id"].removeprefix("user:"), 0),
+        )
+        for u in users
+    ]
+
+
+@router.post("/users", response_model=UserAdminPublic, status_code=201)
+async def create_user_admin(
+    payload: UserCreate,
+    instance_id: str = Depends(get_instance_id),
+    _admin: User = Depends(require_instance_role("admin")),
+) -> UserAdminPublic:
+    user = await service.create_user_direct(
+        instance_id, payload.email, payload.name, payload.password, payload.role
+    )
+    return UserAdminPublic(
+        id=user["_id"].removeprefix("user:"),
+        email=user["email"],
+        name=user["name"],
+        status=user["status"],
+        role=payload.role,
+        trips_count=0,
+    )
+
+
+@router.patch("/users/{user_id}", response_model=UserAdminPublic)
+async def update_user_admin(
+    user_id: str,
+    payload: UserAdminUpdate,
+    instance_id: str = Depends(get_instance_id),
+    _admin: User = Depends(require_instance_role("admin")),
+) -> UserAdminPublic:
+    if payload.status:
+        user = await service.set_user_status(user_id, payload.status)
+    else:
+        user = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
+    role = None
+    if payload.role:
+        membership = await service.change_role(instance_id, user_id, payload.role)
+        role = membership["role"]
+    else:
+        memberships = await couch.db.find_docs(
+            settings.couchdb_db, {"type": "membership", "instance_id": instance_id, "user_id": user_id}
+        )
+        role = memberships[0]["role"] if memberships else "-"
+    return UserAdminPublic(
+        id=user_id,
+        email=user["email"],
+        name=user.get("name", ""),
+        status=user["status"],
+        avatar_url=user.get("avatar_url"),
+        role=role,
+        trips_count=0,
+    )
+
+
+@router.post("/users/{user_id}/deactivate")
+async def deactivate_user(
+    user_id: str,
+    instance_id: str = Depends(get_instance_id),
+    _admin: User = Depends(require_instance_role("admin")),
+) -> dict:
+    user = await service.set_user_status(user_id, "suspended")
+    return {"id": user_id, "status": user["status"]}
+
+
+@router.post("/users/{user_id}/reactivate")
+async def reactivate_user(
+    user_id: str,
+    instance_id: str = Depends(get_instance_id),
+    _admin: User = Depends(require_instance_role("admin")),
+) -> dict:
+    user = await service.set_user_status(user_id, "active")
+    return {"id": user_id, "status": user["status"]}
+
+
+@router.post("/invites/{invite_id}/approve")
+async def approve_invite_endpoint(
+    invite_id: str,
+    instance_id: str = Depends(get_instance_id),
+    _admin: User = Depends(require_instance_role("admin")),
+) -> dict:
+    invite = await service.approve_invite(invite_id, instance_id)
+    return {"id": invite_id, "status": invite["status"]}
+
+
+@router.post("/password-reset/request", status_code=202)
+async def password_reset_request(payload: PasswordResetRequest) -> dict:
+    token, found = await service.create_password_reset(payload.email)
+    if found and mail_configured():
+        send_mail(
+            payload.email,
+            "Yotei Passwort-Reset",
+            f"Reset-Token (24h gültig): {token}\nPOST /v1/auth/password-reset/confirm mit token + password",
+        )
+    return {"detail": "If the email exists, a reset link was sent"}
+
+
+@router.post("/password-reset/confirm")
+async def password_reset_confirm(payload: PasswordResetConfirm) -> dict:
+    user = await service.confirm_password_reset(payload.token, payload.password)
+    return {"id": user["_id"], "status": "password_updated"}
+
+
+@router.get("/oidc/login")
+async def oidc_login():
+    from .oidc import authorize_url
+
+    return RedirectResponse(authorize_url())
+
+
+@router.get("/oidc/callback", response_model=TokenResponse)
+async def oidc_callback(
+    code: str,
+    instance_id: str = Depends(get_instance_id),
+):
+    from .oidc import exchange_code
+
+    payload = await exchange_code(code)
+    email = payload.get("email")
+    if not email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OIDC token has no email")
+    user = await service.upsert_oidc_user(instance_id, email, payload.get("name") or "")
+    return TokenResponse(access_token=create_access_token(user["_id"].removeprefix("user:")))
+
+
+@router.patch("/me", response_model=UserPublic)
+async def update_me(
+    payload: ProfileUpdate,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> UserPublic:
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user.id}")
+    if payload.name is not None:
+        doc["name"] = payload.name
+    if payload.default_currency is not None:
+        doc["default_currency"] = payload.default_currency.upper()
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    roles = await load_roles(user.id)
+    return UserPublic(
+        id=user.id,
+        email=doc["email"],
+        name=doc["name"],
+        status=doc["status"],
+        default_currency=doc.get("default_currency", "EUR"),
+        roles=roles,
+    )
+
+
+@router.post("/me/avatar")
+async def upload_avatar(
+    file: UploadFile,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> dict:
+    content_type = file.content_type or "application/octet-stream"
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Avatar must be an image")
+    content = await file.read()
+    key = f"{instance_id}/avatars/{user.id}-{file.filename or 'avatar'}"
+    storage = get_storage()
+    await storage.put(key, content, content_type)
+    url = storage.url(key)
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user.id}")
+    doc["avatar_url"] = url
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return {"avatar_url": url}
+
+
+@router.get("/me/notifications", response_model=NotificationPrefs)
+async def get_notifications(
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> NotificationPrefs:
+    prefs = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
+    )
+    if prefs and prefs[0].get("notifications"):
+        return NotificationPrefs(**prefs[0]["notifications"])
+    return NotificationPrefs()
+
+
+@router.put("/me/notifications", response_model=NotificationPrefs)
+async def put_notifications(
+    payload: NotificationPrefs,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> NotificationPrefs:
+    prefs = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
+    )
+    if prefs:
+        doc = prefs[0]
+    else:
+        doc = {
+            "_id": f"user_pref:{instance_id}:{user.id}",
+            "type": "user_pref",
+            "instance_id": instance_id,
+            "user_id": user.id,
+        }
+    doc["notifications"] = payload.model_dump()
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return payload
