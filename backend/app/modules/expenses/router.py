@@ -9,6 +9,7 @@ from ...core.deps import get_instance_id
 from ..trips import service as trips_service
 from . import service
 from .schemas import (
+    DEFAULT_CATEGORIES,
     Expense,
     ExpenseCreate,
     ExpenseItem,
@@ -38,12 +39,30 @@ async def list_expenses(
     trip_id: str,
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
+    category: str | None = None,
+    label: str | None = None,
 ) -> list[Expense]:
     trip = await service.require_participant(trip_id, user, instance_id)
     expenses = await couch.db.find_docs(
         settings.couchdb_db, {"type": "expense", "trip_id": trip["_id"]}
     )
+    if category:
+        expenses = [e for e in expenses if (e.get("category") or "uncategorized") == category]
+    if label:
+        expenses = [e for e in expenses if label in (e.get("labels") or [])]
     return [Expense(**trips_service.doc_to_model(e, Expense)) for e in expenses]
+
+
+@router.get("/expenses/categories")
+async def list_categories(
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> dict:
+    expenses = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "expense", "instance_id": instance_id}
+    )
+    used = sorted({e["category"] for e in expenses if e.get("category")})
+    return {"default": DEFAULT_CATEGORIES, "used": used}
 
 
 @router.post("/expenses/{expense_id}/items", response_model=ExpenseItem, status_code=201)

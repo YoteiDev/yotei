@@ -19,6 +19,18 @@ class Split(BaseModel):
     share: float = Field(default=1.0, gt=0)
 
 
+DEFAULT_CATEGORIES = [
+    "restaurant",
+    "hotel",
+    "car_rental",
+    "transit",
+    "activity",
+    "souvenir",
+    "groceries",
+    "other",
+]
+
+
 class ExpenseCreate(BaseModel):
     title: str
     location: str | None = None
@@ -29,6 +41,8 @@ class ExpenseCreate(BaseModel):
     consumers: list[Split] | None = None
     exchange_rate: float | None = None
     status: ExpenseStatus = ExpenseStatus.DRAFT
+    category: str | None = None
+    labels: list[str] = []
 
 
 class Expense(BaseModel):
@@ -46,6 +60,8 @@ class Expense(BaseModel):
     exchange_rate: float | None = None
     status: ExpenseStatus = ExpenseStatus.DRAFT
     reverses: str | None = None
+    category: str | None = None
+    labels: list[str] = []
     created_by: str
     created_at: str
 
@@ -100,5 +116,6 @@ class Summary(BaseModel):
     default_currency: str
     totals: dict[str, int]
     totals_default: dict[str, int]
+    totals_by_category: dict[str, dict[str, int]]
     balances: dict[str, list[Balance]]
     suggested_settlements: dict[str, list[dict]]
