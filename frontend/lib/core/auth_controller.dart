@@ -1,16 +1,23 @@
 import 'package:flutter/foundation.dart';
+import 'package:local_auth/local_auth.dart';
 
 import 'api_client.dart';
 import 'app_storage.dart';
+
+const int kLockGraceMillis = 60 * 1000;
 
 class AuthController extends ChangeNotifier {
   AuthController(this.storage);
 
   final AppStorage storage;
+  final LocalAuthentication localAuth = LocalAuthentication();
 
   ApiClient? api;
   Map<String, dynamic>? user;
   bool initializing = true;
+  bool locked = false;
+  bool biometricAvailable = false;
+  bool biometricEnabled = false;
 
   Future<void> restoreSession() async {
     final server = await storage.serverUrl();
@@ -29,8 +36,57 @@ class AuthController extends ChangeNotifier {
         user = null;
       }
     }
+    biometricEnabled = await storage.biometricEnabled();
+    if (user != null) {
+      try {
+        biometricAvailable = await localAuth.isDeviceSupported();
+      } catch (_) {
+        biometricAvailable = false;
+      }
+      locked = await _shouldLock();
+    }
     initializing = false;
     notifyListeners();
+  }
+
+  Future<bool> _shouldLock() async {
+    if (!biometricEnabled) {
+      return false;
+    }
+    final ts = await storage.unlockedAt();
+    if (ts == null) {
+      return true;
+    }
+    return DateTime.now().millisecondsSinceEpoch - ts > kLockGraceMillis;
+  }
+
+  Future<void> checkLockOnResume() async {
+    if (user != null && !locked && await _shouldLock()) {
+      locked = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> setBiometricEnabled(bool enabled) async {
+    await storage.setBiometricEnabled(enabled);
+    biometricEnabled = enabled;
+    if (enabled) {
+      await unlock();
+    }
+    notifyListeners();
+  }
+
+  Future<bool> unlock() async {
+    final ok = await localAuth.authenticate(
+      localizedReason: 'Yotei entsperren',
+      options: const AuthenticationOptions(stickyAuth: true),
+    );
+    if (ok) {
+      locked = false;
+      await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
+      notifyListeners();
+    }
+    return ok;
   }
 
   Future<void> login(String serverUrl, String email, String password) async {
@@ -41,6 +97,8 @@ class AuthController extends ChangeNotifier {
     await storage.setToken(resp['access_token'] as String);
     api = ApiClient(serverUrl: normalized, token: resp['access_token'] as String);
     user = await api!.get('/v1/auth/me');
+    await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
+    locked = false;
     notifyListeners();
   }
 
@@ -50,6 +108,21 @@ class AuthController extends ChangeNotifier {
     await storage.setToken(resp['access_token'] as String);
     client.token = resp['access_token'] as String;
     user = await client.get('/v1/auth/me');
+    await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
+    locked = false;
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    try {
+      await api?.post('/v1/auth/logout');
+    } catch (_) {
+      // best effort: local logout must always work
+    }
+    await storage.setToken(null);
+    api = null;
+    user = null;
+    locked = false;
     notifyListeners();
   }
 
@@ -63,13 +136,6 @@ class AuthController extends ChangeNotifier {
     if (user != null) {
       user = {...user!, 'avatar_url': url};
     }
-    notifyListeners();
-  }
-
-  Future<void> logout() async {
-    await storage.setToken(null);
-    api = null;
-    user = null;
     notifyListeners();
   }
 
