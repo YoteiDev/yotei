@@ -20,6 +20,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _currency = 'EUR';
   String _locale = 'de';
   Map<String, bool> _notifications = const {};
+  bool _biometricEnabled = false;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -37,10 +38,12 @@ class _SettingsPageState extends State<SettingsPage> {
       final me = await api.get('/v1/auth/me');
       final notifs = await api.get('/v1/auth/me/notifications');
       _locale = await auth.storage.locale();
+      _biometricEnabled = await auth.storage.biometricEnabled();
       if (mounted) {
         setState(() {
           _nameController.text = me['name']?.toString() ?? '';
           _currency = me['default_currency']?.toString() ?? 'EUR';
+          _biometricEnabled = _biometricEnabled && auth.biometricAvailable;
           _notifications = {
             'email': notifs['email'] as bool? ?? true,
             'push': notifs['push'] as bool? ?? true,
@@ -227,6 +230,26 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: _notifications['invites'] ?? true,
                   onChanged: (v) => _toggleNotification('invites', v),
                 ),
+                const SizedBox(height: 24),
+                Text('Sicherheit', style: Theme.of(context).textTheme.titleMedium),
+                SwitchListTile(
+                  title: const Text('Biometrisches Entsperren'),
+                  subtitle: const Text('Beim Öffnen der App Biometrie verlangen (nach 1 Minute Inaktivität)'),
+                  value: _biometricEnabled,
+                  onChanged: !auth.biometricAvailable
+                      ? null
+                      : (v) async {
+                          await auth.setBiometricEnabled(v);
+                          if (mounted) {
+                            setState(() => _biometricEnabled = v);
+                          }
+                        },
+                ),
+                if (!auth.biometricAvailable)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 16, bottom: 8),
+                    child: Text('Auf diesem Gerät nicht verfügbar.'),
+                  ),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: () => context.read<AuthController>().logout(),

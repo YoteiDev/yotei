@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'core/app_storage.dart';
 import 'core/auth_controller.dart';
+import 'features/auth/lock_page.dart';
 import 'features/auth/login_page.dart';
 import 'features/shell/home_shell.dart';
 
@@ -13,13 +14,27 @@ class YoteiApp extends StatefulWidget {
   State<YoteiApp> createState() => _YoteiAppState();
 }
 
-class _YoteiAppState extends State<YoteiApp> {
+class _YoteiAppState extends State<YoteiApp> with WidgetsBindingObserver {
   final AuthController _auth = AuthController(AppStorage());
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _auth.restoreSession();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _auth.checkLockOnResume();
+    }
   }
 
   @override
@@ -40,7 +55,13 @@ class _YoteiAppState extends State<YoteiApp> {
             if (_auth.initializing) {
               return const Scaffold(body: Center(child: CircularProgressIndicator()));
             }
-            return _auth.user != null ? const HomeShell() : const LoginPage();
+            if (_auth.user == null) {
+              return const LoginPage();
+            }
+            if (_auth.locked) {
+              return const LockPage();
+            }
+            return const HomeShell();
           },
         ),
       ),

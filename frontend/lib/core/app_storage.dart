@@ -5,8 +5,13 @@ class AppStorage {
   static const _tokenKey = 'access_token';
   static const _localeKey = 'locale';
   static const _avatarUrlKey = 'avatar_url';
+  static const _biometricKey = 'biometric_enabled';
+  static const _unlockedAtKey = 'unlocked_at';
 
-  final FlutterSecureStorage _secure = const FlutterSecureStorage();
+  FlutterSecureStorage get _secure => const FlutterSecureStorage(
+        aOptions: AndroidOptions(encryptedSharedPreferences: true),
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+      );
 
   Future<String?> serverUrl() => _secure.read(key: _serverUrlKey);
 
@@ -35,4 +40,14 @@ class AppStorage {
       await _secure.write(key: _avatarUrlKey, value: url);
     }
   }
+
+  Future<bool> biometricEnabled() async => (await _secure.read(key: _biometricKey)) == '1';
+
+  Future<void> setBiometricEnabled(bool enabled) =>
+      _secure.write(key: _biometricKey, value: enabled ? '1' : '0');
+
+  Future<int?> unlockedAt() async => int.tryParse((await _secure.read(key: _unlockedAtKey)) ?? '');
+
+  Future<void> setUnlockedAt(int epochMillis) =>
+      _secure.write(key: _unlockedAtKey, value: epochMillis.toString());
 }
