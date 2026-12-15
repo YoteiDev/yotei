@@ -1,14 +1,41 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="mb-4">Sprachen (Languagepacks)</h1>
+<div class="card mb-4">
+  <div class="card-body">
+    <h3 class="card-title">Neues Sprachpaket hochladen</h3>
+    <p class="text-secondary">
+      Eigenes Paket als JSON: <code>{"locale": "fr", "name": "Français", "strings": {"nav.home": "Accueil", ...}}</code>
+      (oder nur das <code>strings</code>-Objekt). Basis ist immer das englische Paket ({{ base_locale }}).
+    </p>
+    <form method="post" action="/admin/locales/packs">
+      <div class="row g-2 mb-2">
+        <div class="col-auto">
+          <input class="form-control" name="locale" placeholder="Locale, z. B. fr oder pt-BR" required>
+        </div>
+        <div class="col-auto">
+          <input class="form-control" name="name" placeholder="Anzeigename (optional)">
+        </div>
+      </div>
+      <textarea name="pack_json" class="form-control font-monospace mb-2" rows="8"
+        placeholder='{"strings": {"nav.home": "..."}}' required></textarea>
+      <button class="btn btn-sm btn-primary">Paket hochladen</button>
+    </form>
+  </div>
+</div>
 {% for l in locales %}
 <div class="card mb-3">
   <div class="card-body">
-    <h3 class="card-title">Locale: {{ l.locale }}</h3>
+    <h3 class="card-title">Locale: {{ l.locale }} {% if l.custom %}<span class="badge bg-green ms-2">custom: {{ l.name }}</span>{% endif %}</h3>
     <form method="post" action="/admin/locales/{{ l.locale }}/overrides">
       <textarea name="overrides_json" class="form-control font-monospace mb-2" rows="6">{{ l.overrides_json }}</textarea>
       <button class="btn btn-sm btn-primary">Overrides speichern</button>
     </form>
+    {% if l.custom %}
+    <form method="post" action="/admin/locales/packs/{{ l.locale }}/delete" class="mt-2">
+      <button class="btn btn-sm btn-outline-danger">Eigenes Paket löschen</button>
+    </form>
+    {% endif %}
   </div>
 </div>
 {% endfor %}
