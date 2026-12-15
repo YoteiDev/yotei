@@ -126,6 +126,23 @@ def test_settings_plugins_locales_via_panel(fake_db, monkeypatch, tmp_path):
     assert pack["strings"]["nav.home"] == "Dashboard"
 
 
+def test_locale_pack_upload_via_panel(fake_db, monkeypatch, tmp_path):
+    headers = _setup(fake_db, monkeypatch, tmp_path)
+    page = client.get("/admin/locales", headers=headers)
+    assert page.status_code == 200
+    resp = client.post(
+        "/admin/locales/packs",
+        data={"locale": "fr", "name": "Français", "pack_json": json.dumps({"strings": {"nav.home": "Accueil"}})},
+        headers=headers,
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    assert "fr" in client.get("/v1/i18n/locales", headers=headers).json()["custom"]
+    assert client.get("/v1/i18n/fr", headers=headers).json()["strings"]["nav.home"] == "Accueil"
+    client.post("/admin/locales/packs/fr/delete", headers=headers)
+    assert "fr" not in client.get("/v1/i18n/locales", headers=headers).json()["custom"]
+
+
 def test_export_and_backup_via_panel(fake_db, monkeypatch, tmp_path):
     headers = _setup(fake_db, monkeypatch, tmp_path)
     client.post("/v1/trips", json={"title": "Rom"}, headers=headers)

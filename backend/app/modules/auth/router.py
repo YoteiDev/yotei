@@ -1,15 +1,15 @@
 import hmac
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
 from fastapi.responses import RedirectResponse
 
 from ...core import couch
-from ...core.auth import User, get_current_user, load_roles
+from ...core.auth import User, extract_token, get_current_user, load_roles, revoke_token
 from ...core.config import settings
 from ...core.deps import get_instance_id, require_instance_role
 from ...core.mail import mail_configured, send_mail
-from ...core.security import create_access_token, verify_password
+from ...core.security import create_access_token, decode_access_token, hash_password, verify_password
 from ...core.storage import get_storage
 from ..trips import service as trips_service
 from . import service
@@ -20,6 +20,7 @@ from .schemas import (
     InvitePublic,
     LoginRequest,
     NotificationPrefs,
+    PasswordChange,
     PasswordResetConfirm,
     PasswordResetRequest,
     ProfileUpdate,
@@ -49,6 +50,7 @@ async def login(payload: LoginRequest) -> TokenResponse:
 
 @router.get("/me", response_model=UserPublic)
 async def me(user: User = Depends(get_current_user)) -> UserPublic:
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user.id}")
     return UserPublic(
         id=user.id,
         email=user.email,
@@ -56,6 +58,7 @@ async def me(user: User = Depends(get_current_user)) -> UserPublic:
         status=user.status,
         default_currency=user.default_currency,
         roles=user.roles,
+        avatar_url=doc.get("avatar_url"),
     )
 
 
@@ -64,8 +67,59 @@ async def get_prefs(
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
 ) -> UserPrefs:
+    prefs = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
+    )
+    if prefs and prefs[0].get("prefs", {}).get("selected_trip_id"):
+        return UserPrefs(selected_trip_id=prefs[0]["prefs"]["selected_trip_id"])
     active = await trips_service.active_trip(instance_id, date.today())
     return UserPrefs(selected_trip_id=active["_id"] if active else None)
+
+
+@router.put("/me/prefs", response_model=UserPrefs)
+async def put_prefs(
+    payload: UserPrefs,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> UserPrefs:
+    docs = await couch.db.find_docs(
+        settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
+    )
+    doc = docs[0] if docs else {
+        "_id": f"user_pref:{instance_id}:{user.id}",
+        "type": "user_pref",
+        "instance_id": instance_id,
+        "user_id": user.id,
+    }
+    prefs = doc.get("prefs", {})
+    if payload.selected_trip_id is not None:
+        prefs["selected_trip_id"] = payload.selected_trip_id
+    doc["prefs"] = prefs
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return UserPrefs(selected_trip_id=prefs.get("selected_trip_id"))
+
+
+@router.post("/me/password")
+async def change_password(
+    payload: PasswordChange,
+    user: User = Depends(get_current_user),
+):
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user.id}")
+    if not verify_password(payload.current_password, doc.get("password_hash", "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    if len(payload.new_password) < 10:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password must be at least 10 characters")
+    doc["password_hash"] = hash_password(payload.new_password)
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return {"status": "password_updated"}
+
+
+@router.post("/logout")
+async def logout(request: Request, user: User = Depends(get_current_user)):
+    token = extract_token(request)
+    payload = decode_access_token(token) if token else {}
+    await revoke_token(payload.get("jti", ""), user.id)
+    return {"status": "logged_out"}
 
 
 @router.post("/bootstrap", response_model=UserPublic, status_code=201)
@@ -309,7 +363,7 @@ async def password_reset_confirm(payload: PasswordResetConfirm) -> dict:
 async def oidc_login():
     from .oidc import authorize_url
 
-    return RedirectResponse(authorize_url())
+    return RedirectResponse(await authorize_url())
 
 
 @router.get("/oidc/callback")
@@ -353,6 +407,7 @@ async def update_me(
         status=doc["status"],
         default_currency=doc.get("default_currency", "EUR"),
         roles=roles,
+        avatar_url=doc.get("avatar_url"),
     )
 
 
