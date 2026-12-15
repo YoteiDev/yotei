@@ -18,3 +18,7 @@ build/
 
 backend/data/
 data/
+
+# Flutter platform scaffolding
+frontend/.metadata
+frontend/android/local.properties
