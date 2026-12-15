@@ -215,3 +215,46 @@ def test_oidc_disabled_and_upsert(fake_db, monkeypatch):
         assert False, "should be blocked"
     except Exception as e:
         assert "deactivated" in str(e)
+
+
+def test_me_avatar_prefs_password_logout(fake_db, monkeypatch, tmp_path):
+    headers, admin_id = _setup(fake_db, monkeypatch, tmp_path)
+    assert client.get("/v1/auth/me", headers=headers).json().get("avatar_url") is None
+
+    client.post(
+        "/v1/auth/me/avatar",
+        files={"file": ("a.png", b"\x89PNG", "image/png")},
+        headers=headers,
+    )
+    me = client.get("/v1/auth/me", headers=headers).json()
+    assert me["avatar_url"]
+
+    prefs = client.put("/v1/auth/me/prefs", json={"selected_trip_id": "trip:1"}, headers=headers).json()
+    assert prefs["selected_trip_id"] == "trip:1"
+    assert client.get("/v1/auth/me/prefs", headers=headers).json()["selected_trip_id"] == "trip:1"
+
+    bad = client.post(
+        "/v1/auth/me/password",
+        json={"current_password": "wrong", "new_password": "newpassword1"},
+        headers=headers,
+    )
+    assert bad.status_code == 400
+    ok = client.post(
+        "/v1/auth/me/password",
+        json={"current_password": "supersecret1", "new_password": "newpassword1"},
+        headers=headers,
+    )
+    assert ok.status_code == 200
+    assert client.post(
+        "/v1/auth/login", json={"email": "admin@example.com", "password": "supersecret1"}
+    ).status_code == 401
+    assert client.post(
+        "/v1/auth/login", json={"email": "admin@example.com", "password": "newpassword1"}
+    ).status_code == 200
+
+    assert client.post("/v1/auth/logout", headers=headers).json()["status"] == "logged_out"
+    assert client.get("/v1/auth/me", headers=headers).status_code == 401
+    token = client.post(
+        "/v1/auth/login", json={"email": "admin@example.com", "password": "newpassword1"}
+    ).json()["access_token"]
+    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}", **INSTANCE}).status_code == 200
