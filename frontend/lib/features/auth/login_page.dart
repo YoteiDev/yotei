@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/api_client.dart';
+import '../../core/auth_controller.dart';
+import 'sso_page.dart';
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  final _serverController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _loading = false;
+  bool _ssoLoading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final auth = context.read<AuthController>();
+    auth.storage.serverUrl().then((url) {
+      if (url != null && mounted) {
+        _serverController.text = url;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _serverController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await context.read<AuthController>().login(
+            _serverController.text,
+            _emailController.text.trim(),
+            _passwordController.text,
+          );
+    } on ApiException catch (e) {
+      setState(() => _error = e.detail);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _sso() async {
+    final server = ApiClient.normalizeServerUrl(_serverController.text);
+    if (server.isEmpty || server == 'https://') {
+      setState(() => _error = 'Bitte zuerst die Server-URL eingeben');
+      return;
+    }
+    setState(() => _ssoLoading = true);
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => SsoPage(serverUrl: server)),
+    );
+    setState(() => _ssoLoading = false);
+    if (code == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final auth = context.read<AuthController>();
+      await auth.storage.setServerUrl(server);
+      auth.api = ApiClient(serverUrl: server);
+      await auth.loginWithOidcCode(code);
+    } on ApiException catch (e) {
+      setState(() => _error = e.detail);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Icon(Icons.flight_takeoff, size: 64, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(height: 8),
+                Text(
+                  'Yotei',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 32),
+                TextField(
+                  controller: _serverController,
+                  decoration: const InputDecoration(
+                    labelText: 'Server',
+                    hintText: 'https://yotei.example.com',
+                    prefixIcon: Icon(Icons.dns),
+                  ),
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _emailController,
+                  decoration: const InputDecoration(
+                    labelText: 'E-Mail',
+                    prefixIcon: Icon(Icons.email),
+                  ),
+                  keyboardType: TextInputType.emailAddress,
+                  autocorrect: false,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _passwordController,
+                  decoration: const InputDecoration(
+                    labelText: 'Passwort',
+                    prefixIcon: Icon(Icons.lock),
+                  ),
+                  obscureText: true,
+                  onSubmitted: (_) => _login(),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ],
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _loading ? null : _login,
+                  icon: _loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.login),
+                  label: const Text('Anmelden'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: (_loading || _ssoLoading) ? null : _sso,
+                  icon: _ssoLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.verified_user),
+                  label: const Text('Mit SSO anmelden'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
