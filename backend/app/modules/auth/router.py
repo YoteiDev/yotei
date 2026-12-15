@@ -363,7 +363,7 @@ async def password_reset_confirm(payload: PasswordResetConfirm) -> dict:
 async def oidc_login():
     from .oidc import authorize_url
 
-    return RedirectResponse(authorize_url())
+    return RedirectResponse(await authorize_url())
 
 
 @router.get("/oidc/callback")

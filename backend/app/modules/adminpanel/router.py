@@ -298,16 +298,55 @@ async def plugin_settings_save(name: str, settings_json: str = Form(...), admin:
 
 @router.get("/admin/locales", response_class=HTMLResponse)
 async def locales_page(request: Request, admin: User = Depends(require_admin)):
-    from ...plugins_impl.languagepacks import BUILTIN_PACKS, _instance_overrides
+    from ...plugins_impl.languagepacks import (
+        BUILTIN_PACKS,
+        _instance_overrides,
+        list_custom_packs,
+    )
 
     instance = settings.default_instance
+    custom = await list_custom_packs(instance)
+    all_locales = sorted(set(BUILTIN_PACKS.keys()) | set(custom.keys()))
     locales = []
-    for locale in sorted(BUILTIN_PACKS.keys()):
+    for locale in all_locales:
         overrides = await _instance_overrides(instance, locale)
         locales.append(
-            {"locale": locale, "overrides_json": json.dumps(overrides, ensure_ascii=False, indent=2)}
+            {
+                "locale": locale,
+                "custom": locale in custom,
+                "name": custom[locale].get("name", locale) if locale in custom else locale,
+                "overrides_json": json.dumps(overrides, ensure_ascii=False, indent=2),
+            }
         )
-    return templates.TemplateResponse(request, "locales.html", {"user": admin, "locales": locales})
+    return templates.TemplateResponse(
+        request, "locales.html", {"user": admin, "locales": locales, "base_locale": "en"}
+    )
+
+
+@router.post("/admin/locales/packs")
+async def locale_pack_upload(
+    locale: str = Form(...),
+    name: str = Form(""),
+    pack_json: str = Form(...),
+    admin: User = Depends(require_admin),
+):
+    from ...plugins_impl.languagepacks import save_custom_pack
+
+    try:
+        parsed = json.loads(pack_json) if pack_json.strip() else {}
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON")
+    strings = parsed.get("strings", parsed) if isinstance(parsed, dict) else {}
+    await save_custom_pack(settings.default_instance, locale, strings, name, admin.id)
+    return redirect("/admin/locales")
+
+
+@router.post("/admin/locales/packs/{locale}/delete")
+async def locale_pack_delete(locale: str, admin: User = Depends(require_admin)):
+    from ...plugins_impl.languagepacks import delete_custom_pack
+
+    await delete_custom_pack(settings.default_instance, locale, admin.id)
+    return redirect("/admin/locales")
 
 
 @router.post("/admin/locales/{locale}/overrides")

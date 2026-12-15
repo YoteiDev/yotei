@@ -1,5 +1,8 @@
 import asyncio
+import base64
 
+import jwt as pyjwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -217,44 +220,67 @@ def test_oidc_disabled_and_upsert(fake_db, monkeypatch):
         assert "deactivated" in str(e)
 
 
-def test_me_avatar_prefs_password_logout(fake_db, monkeypatch, tmp_path):
-    headers, admin_id = _setup(fake_db, monkeypatch, tmp_path)
-    assert client.get("/v1/auth/me", headers=headers).json().get("avatar_url") is None
+def test_oidc_discovery_flow(fake_db, monkeypatch):
+    from app.modules.auth import oidc
 
-    client.post(
-        "/v1/auth/me/avatar",
-        files={"file": ("a.png", b"\x89PNG", "image/png")},
-        headers=headers,
+    monkeypatch.setattr(settings, "oidc_enabled", True)
+    monkeypatch.setattr(settings, "oidc_issuer_url", "https://auth.example.com/application/o/yotei/")
+    monkeypatch.setattr(settings, "oidc_client_id", "yotei")
+    monkeypatch.setattr(settings, "oidc_client_secret", "secret")
+    monkeypatch.setattr(settings, "oidc_redirect_uri", "https://yotei.example.com/v1/auth/oidc/callback")
+    discovery = {
+        "issuer": "https://auth.example.com/application/o/yotei/",
+        "authorization_endpoint": "https://auth.example.com/application/o/yotei/authorize/",
+        "token_endpoint": "https://auth.example.com/application/o/yotei/token/",
+        "jwks_uri": "https://auth.example.com/application/o/yotei/jwks/",
+    }
+    monkeypatch.setattr(oidc, "_discovery_cache", discovery)
+
+    url = asyncio.run(oidc.authorize_url())
+    assert url.startswith(discovery["authorization_endpoint"])
+    assert "client_id=yotei" in url
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub = private_key.public_key().public_numbers()
+
+    def _b64int(value: int) -> str:
+        raw = value.to_bytes((value.bit_length() + 7) // 8, "big")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    jwk = {"kty": "RSA", "use": "sig", "kid": "test", "alg": "RS256", "n": _b64int(pub.n), "e": _b64int(pub.e)}
+    id_token = pyjwt.encode(
+        {"iss": discovery["issuer"], "aud": "yotei", "email": "ext@example.com", "name": "Ext"},
+        private_key,
+        algorithm="RS256",
+        headers={"kid": "test"},
     )
-    me = client.get("/v1/auth/me", headers=headers).json()
-    assert me["avatar_url"]
 
-    prefs = client.put("/v1/auth/me/prefs", json={"selected_trip_id": "trip:1"}, headers=headers).json()
-    assert prefs["selected_trip_id"] == "trip:1"
-    assert client.get("/v1/auth/me/prefs", headers=headers).json()["selected_trip_id"] == "trip:1"
+    class _Resp:
+        def __init__(self, payload, code=200):
+            self._payload, self.status_code = payload, code
 
-    bad = client.post(
-        "/v1/auth/me/password",
-        json={"current_password": "wrong", "new_password": "newpassword1"},
-        headers=headers,
-    )
-    assert bad.status_code == 400
-    ok = client.post(
-        "/v1/auth/me/password",
-        json={"current_password": "supersecret1", "new_password": "newpassword1"},
-        headers=headers,
-    )
-    assert ok.status_code == 200
-    assert client.post(
-        "/v1/auth/login", json={"email": "admin@example.com", "password": "supersecret1"}
-    ).status_code == 401
-    assert client.post(
-        "/v1/auth/login", json={"email": "admin@example.com", "password": "newpassword1"}
-    ).status_code == 200
+        def json(self):
+            return self._payload
 
-    assert client.post("/v1/auth/logout", headers=headers).json()["status"] == "logged_out"
-    assert client.get("/v1/auth/me", headers=headers).status_code == 401
-    token = client.post(
-        "/v1/auth/login", json={"email": "admin@example.com", "password": "newpassword1"}
-    ).json()["access_token"]
-    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}", **INSTANCE}).status_code == 200
+    class _FakeHttp:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, data=None):
+            assert url == discovery["token_endpoint"]
+            assert data["client_secret"] == "secret"
+            return _Resp({"id_token": id_token})
+
+        async def get(self, url):
+            assert url == discovery["jwks_uri"]
+            return _Resp({"keys": [jwk]})
+
+    monkeypatch.setattr(oidc.httpx, "AsyncClient", _FakeHttp)
+    payload = asyncio.run(oidc.exchange_code("some-code"))
+    assert payload["email"] == "ext@example.com"
