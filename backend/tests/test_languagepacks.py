@@ -97,3 +97,60 @@ def test_hook_and_disabled(fake_db, monkeypatch):
     client.post("/v1/plugins/languagepacks/disable", headers=headers)
     assert asyncio.run(plugins.call_hook("i18n_pack", "de", instance_id="default")) is None
     assert client.get("/v1/i18n/de", headers=headers).status_code == 404
+
+
+def test_custom_pack_upload_list_get_delete(fake_db, monkeypatch):
+    headers = _setup(fake_db, monkeypatch)
+    assert client.get("/v1/i18n/fr", headers=headers).status_code == 404
+
+    resp = client.post(
+        "/v1/i18n/packs",
+        json={"locale": "fr", "name": "Français", "strings": {"nav.home": "Accueil"}},
+        headers=headers,
+    )
+    assert resp.status_code == 201
+    assert resp.json()["locale"] == "fr"
+
+    locales = client.get("/v1/i18n/locales", headers=headers).json()
+    assert "fr" in locales["locales"]
+    assert locales["custom"] == ["fr"]
+
+    fr = client.get("/v1/i18n/fr", headers=headers).json()
+    assert fr["strings"]["nav.home"] == "Accueil"
+    assert fr["strings"]["nav.trip"] == "Trip"
+
+    client.put(
+        "/v1/i18n/fr/overrides", json={"overrides": {"nav.home": "Tableau"}}, headers=headers
+    )
+    fr = client.get("/v1/i18n/fr", headers=headers).json()
+    assert fr["strings"]["nav.home"] == "Tableau"
+
+    assert client.delete("/v1/i18n/packs/fr", headers=headers).status_code == 200
+    assert client.get("/v1/i18n/fr", headers=headers).status_code == 404
+    assert client.delete("/v1/i18n/packs/fr", headers=headers).status_code == 404
+
+
+def test_custom_pack_validation_and_admin_only(fake_db, monkeypatch):
+    headers = _setup(fake_db, monkeypatch)
+    assert client.post(
+        "/v1/i18n/packs", json={"locale": "not a locale!", "strings": {}}, headers=headers
+    ).status_code == 400
+    assert client.post(
+        "/v1/i18n/packs", json={"locale": "fr", "strings": {"a": 1}}, headers=headers
+    ).status_code == 400
+
+    from app.core.security import create_access_token, hash_password
+
+    fake_db.docs["user:max"] = {
+        "_id": "user:max", "type": "user", "email": "max@x.com", "name": "Max",
+        "password_hash": hash_password("password123"), "status": "active",
+    }
+    fake_db.docs["membership:default:max"] = {
+        "_id": "membership:default:max", "type": "membership",
+        "instance_id": "default", "user_id": "max", "role": "member",
+    }
+    member_headers = {"Authorization": f"Bearer {create_access_token('max')}", **INSTANCE}
+    assert client.post(
+        "/v1/i18n/packs", json={"locale": "fr", "strings": {}}, headers=member_headers
+    ).status_code == 403
+    assert client.delete("/v1/i18n/packs/fr", headers=member_headers).status_code == 403
