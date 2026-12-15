@@ -54,6 +54,7 @@ class UserPublic(BaseModel):
     status: str
     default_currency: str = "EUR"
     roles: dict[str, str]
+    avatar_url: str | None = None
 
 
 class UserCreate(BaseModel):
@@ -90,6 +91,11 @@ class PasswordResetConfirm(BaseModel):
 class ProfileUpdate(BaseModel):
     name: str | None = None
     default_currency: str | None = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class NotificationPrefs(BaseModel):
