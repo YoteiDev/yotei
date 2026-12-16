@@ -148,3 +148,39 @@ def test_status_includes_setup_progress(fake_db, monkeypatch):
     prog = resp.json()["setup_progress"]
     assert prog["total"] == 6 and 0 <= prog["percent"] <= 100
     assert any(s["key"] == "trip" and s["done"] is False for s in prog["steps"])
+def test_delete_trip_only_in_planning(fake_db):
+    trip = _setup(fake_db)
+    h = _headers("owner1")
+    assert client.delete(f"/v1/trips/{trip['id']}", headers=h).status_code == 204
+    trip2 = client.post("/v1/trips", json={"title": "T2"}, headers=h).json()
+    client.post(f"/v1/trips/{trip2['id']}/phase", json={"phase": "pre_trip"}, headers=h)
+    r = client.delete(f"/v1/trips/{trip2['id']}", headers=h)
+    assert r.status_code == 409
+
+
+def test_revoke_trip_invite(fake_db, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "")
+    trip = _setup(fake_db)
+    h = _headers("owner1")
+    created = client.post(
+        f"/v1/trips/{trip['id']}/invites", json={"email": "x@y.z", "role": "viewer"}, headers=h
+    ).json()
+    r = client.delete(f"/v1/trips/{trip['id']}/invites/{created['id']}", headers=h)
+    assert r.status_code == 204
+    listed = client.get(f"/v1/trips/{trip['id']}/invites", headers=h).json()
+    assert listed[0]["status"] == "revoked"
+    # friend (not owner) cannot revoke
+    client.post(f"/v1/trips/{trip['id']}/participants", json={"user_id": "friend1", "role": "editor"}, headers=h)
+    created2 = client.post(
+        f"/v1/trips/{trip['id']}/invites", json={"email": "x2@y.z", "role": "viewer"}, headers=h
+    ).json()
+    r = client.delete(f"/v1/trips/{trip['id']}/invites/{created2['id']}", headers=_headers("friend1"))
+    assert r.status_code == 403
+
+
+def test_delete_poi(fake_db):
+    _setup(fake_db)
+    h = _headers("owner1")
+    poi = client.post("/v1/pois", json={"name": "Temp", "country": "DE", "city": "Berlin"}, headers=h).json()
+    assert client.delete(f"/v1/pois/{poi['id']}", headers=h).status_code == 204
+    assert client.get(f"/v1/pois/{poi['id']}", headers=h).status_code == 404
