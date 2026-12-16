@@ -343,6 +343,24 @@ async def confirm_email_change(token: str) -> dict:
     return {"status": "email_updated", "email": user["email"]}
 
 
+async def create_notification(
+    user_id: str, title: str, body: str, ntype: str = "info", data: dict | None = None
+) -> dict:
+    notif = {
+        "_id": f"notification:{secrets.token_hex(8)}",
+        "type": "notification",
+        "user_id": user_id,
+        "title": title,
+        "body": body,
+        "ntype": ntype,
+        "data": data or {},
+        "read": False,
+        "created_at": utcnow(),
+    }
+    await couch.db.put_doc(settings.couchdb_db, notif)
+    return notif
+
+
 async def verify_login_totp(user_doc: dict, otp_code: str | None) -> None:
     if not user_totp_enabled(user_doc):
         return
