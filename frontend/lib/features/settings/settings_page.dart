@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
 import '../../core/auth_controller.dart';
+import '../../core/passkey_helper.dart';
 
 const List<String> kCurrencies = ['EUR', 'USD', 'CHF', 'GBP', 'JPY', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK'];
 const List<String> kLocales = ['de', 'en'];
@@ -22,6 +25,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Map<String, bool> _notifications = const {};
   bool _biometricEnabled = false;
   bool _twoFaEnabled = false;
+  List<dynamic> _passkeys = [];
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -38,6 +42,7 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final me = await api.get('/v1/auth/me');
       final notifs = await api.get('/v1/auth/me/notifications');
+      final passkeys = await api.get('/v1/auth/me/passkeys') as List<dynamic>;
       _locale = await auth.storage.locale();
       _biometricEnabled = await auth.storage.biometricEnabled();
       if (mounted) {
@@ -46,6 +51,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _currency = me['default_currency']?.toString() ?? 'EUR';
           _biometricEnabled = _biometricEnabled && auth.biometricAvailable;
           _twoFaEnabled = me['totp_enabled'] as bool? ?? false;
+          _passkeys = passkeys;
           _notifications = {
             'email': notifs['email'] as bool? ?? true,
             'push': notifs['push'] as bool? ?? true,
@@ -151,11 +157,22 @@ class _SettingsPageState extends State<SettingsPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Scanne die URL mit einer Authenticator-App oder gib das Secret manuell ein:'),
+                const Text('Scanne den QR-Code mit einer Authenticator-App oder öffne den Link direkt:'),
                 const SizedBox(height: 8),
-                SelectableText(
-                  setup['otpauth_url']?.toString() ?? '',
-                  style: const TextStyle(fontSize: 12),
+                Center(
+                  child: QrImageView(
+                    data: setup['otpauth_url']?.toString() ?? '',
+                    size: 180,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: () => launchUrl(Uri.parse(setup['otpauth_url']?.toString() ?? '')),
+                  child: Text(
+                    'In Authenticator-App öffnen',
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary, decoration: TextDecoration.underline),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SelectableText(
@@ -229,6 +246,50 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         setState(() => _error = e.detail);
       }
+    }
+  }
+
+  Future<void> _registerPasskey() async {
+    final api = context.read<AuthController>().api!;
+    try {
+      final options = await api.post('/v1/auth/passkey/setup/options') as Map<String, dynamic>;
+      final challengeId = options.remove('challenge_id')?.toString();
+      final credential = await PasskeyHelper().register(options);
+      await api.post('/v1/auth/passkey/setup', body: {'challenge_id': challengeId, 'credential': credential});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Passkey registriert')));
+        await _reloadPasskeys();
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  Future<void> _deletePasskey(String credId) async {
+    final api = context.read<AuthController>().api!;
+    try {
+      await api.delete('/v1/auth/me/passkeys/$credId');
+      if (mounted) {
+        await _reloadPasskeys();
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
+  Future<void> _reloadPasskeys() async {
+    final api = context.read<AuthController>().api!;
+    final passkeys = await api.get('/v1/auth/me/passkeys') as List<dynamic>;
+    if (mounted) {
+      setState(() => _passkeys = passkeys);
     }
   }
 
@@ -358,6 +419,25 @@ class _SettingsPageState extends State<SettingsPage> {
                       ? OutlinedButton(onPressed: _disableTwoFa, child: const Text('Deaktivieren'))
                       : FilledButton.tonal(onPressed: _setupTwoFa, child: const Text('Einrichten')),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.vpn_key),
+                  title: const Text('Passkeys'),
+                  subtitle: Text('${_passkeys.length} registriert'),
+                  trailing: FilledButton.tonal(onPressed: _registerPasskey, child: const Text('Hinzufügen')),
+                ),
+                for (final p in _passkeys)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.only(left: 40, right: 16),
+                    leading: const Icon(Icons.vpn_key, size: 18),
+                    title: Text('Passkey ${p['id'].toString().substring(0, 8)}…'),
+                    subtitle: Text('erstellt: ${p['created_at'] ?? '?'}'),
+                    trailing: IconButton(
+                      tooltip: 'Entfernen',
+                      onPressed: () => _deletePasskey(p['id'].toString()),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: () => context.read<AuthController>().logout(),

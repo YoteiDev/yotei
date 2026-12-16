@@ -14,6 +14,55 @@
   </div>
 </div>
 <div class="card mb-4">
+  <div class="card-header">Passkeys (WebAuthn)</div>
+  <div class="card-body">
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+      <button id="passkey-register" type="button" class="btn btn-outline-primary">Passkey registrieren</button>
+      <span id="passkey-status" class="text-secondary"></span>
+    </div>
+    <ul id="passkey-list" class="list-group mt-3"></ul>
+    <script src="/static/passkeys.js"></script>
+    <script>
+      async function loadPasskeys() {
+        const list = document.getElementById('passkey-list');
+        list.innerHTML = '';
+        try {
+          const passkeys = await window.yoteiPasskeys.list();
+          for (const p of passkeys) {
+            const li = document.createElement('li');
+            li.className = 'list-group-item d-flex justify-content-between align-items-center';
+            li.textContent = 'Passkey ' + p.id.slice(0, 12) + '… (erstellt: ' + (p.created_at || '?') + ')';
+            const btn = document.createElement('button');
+            btn.className = 'btn btn-sm btn-outline-danger';
+            btn.textContent = 'Entfernen';
+            btn.addEventListener('click', async function () {
+              await window.yoteiPasskeys.remove(p.id);
+              loadPasskeys();
+            });
+            li.appendChild(btn);
+            list.appendChild(li);
+          }
+          if (!passkeys.length) list.innerHTML = '<li class="list-group-item text-secondary">Keine Passkeys registriert.</li>';
+        } catch (e) {
+          list.innerHTML = '<li class="list-group-item text-danger">' + e.message + '</li>';
+        }
+      }
+      document.getElementById('passkey-register').addEventListener('click', async function () {
+        const status = document.getElementById('passkey-status');
+        status.textContent = 'Bitte Authenticator bestätigen…';
+        try {
+          await window.yoteiPasskeys.register();
+          status.textContent = 'Passkey registriert.';
+          loadPasskeys();
+        } catch (e) {
+          status.textContent = 'Fehler: ' + e.message;
+        }
+      });
+      loadPasskeys();
+    </script>
+  </div>
+</div>
+<div class="card mb-4">
   <div class="card-header">Backup / Export / Import</div>
   <div class="card-body">
     <div class="d-flex gap-2 flex-wrap">
