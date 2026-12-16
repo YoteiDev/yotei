@@ -74,10 +74,10 @@ class _TripInvitePageState extends State<TripInvitePage> {
   }
 
   Future<void> _revokeInvite(String inviteId, String email) async {
+    final api = context.read<AuthController>().api!;
     if (!await _confirm('Einladung widerrufen?', 'Die Einladung für $email wird widerrufen. Der Link funktioniert nicht mehr.')) {
       return;
     }
-    final api = context.read<AuthController>().api!;
     try {
       await api.delete('/v1/trips/${widget.tripId}/invites/$inviteId');
       await _load();
@@ -89,10 +89,10 @@ class _TripInvitePageState extends State<TripInvitePage> {
   }
 
   Future<void> _removeMember(String userId, String label) async {
+    final api = context.read<AuthController>().api!;
     if (!await _confirm('Teilnehmer entfernen?', '$label wird aus der Reise entfernt.')) {
       return;
     }
-    final api = context.read<AuthController>().api!;
     try {
       await api.delete('/v1/trips/${widget.tripId}/participants/$userId');
       await _load();
