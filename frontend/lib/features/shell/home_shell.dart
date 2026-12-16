@@ -382,7 +382,7 @@ class _HomeShellState extends State<HomeShell> {
         index: _index,
         children: [
           const HomePage(),
-          TripPage(trip: _selectedTrip),
+          TripPage(trip: _selectedTrip, onDeleted: _loadTrips),
           const ExpensesPage(),
           const IdeasPage(),
           const ReviewsPage(),
