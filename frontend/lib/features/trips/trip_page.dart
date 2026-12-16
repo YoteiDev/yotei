@@ -95,6 +95,62 @@ class _TripPageState extends State<TripPage> {
 
   static String _fmt(int minor) => (minor / 100).toStringAsFixed(2);
 
+  Widget _phaseProgress(BuildContext context, String phase, String? suggestion) {
+    final current = _phaseOrder.indexOf(phase);
+    final sug = suggestion != null ? _phaseOrder.indexOf(suggestion) : -1;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LinearProgressIndicator(
+          value: (current + 1) / _phaseOrder.length,
+          minHeight: 6,
+          borderRadius: BorderRadius.circular(3),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (var i = 0; i < _phaseOrder.length; i++) ...[
+              Expanded(
+                child: Column(
+                  children: [
+                    Icon(
+                      i < current
+                          ? Icons.check_circle
+                          : i == current
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                      size: 18,
+                      color: i <= current ? Theme.of(context).colorScheme.primary : null,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _phaseLabels[_phaseOrder[i]] ?? _phaseOrder[i],
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
+                        color: i == current ? Theme.of(context).colorScheme.primary : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (i < _phaseOrder.length - 1)
+                Icon(Icons.chevron_right, size: 12, color: Theme.of(context).disabledColor),
+            ],
+          ],
+        ),
+        if (sug > current) ...[
+          const SizedBox(height: 6),
+          ActionChip(
+            label: Text('Wechseln: ${_phaseLabels[_phaseOrder[sug]] ?? _phaseOrder[sug]}'),
+            onPressed: () => _changePhase(_phaseOrder[sug]),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _card(BuildContext context, IconData icon, String title, String subtitle, {VoidCallback? onTap}) {
     return Card(
       child: ListTile(
@@ -203,17 +259,7 @@ class _TripPageState extends State<TripPage> {
                         Text(ov['description'].toString()),
                       ],
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Chip(label: Text(_phaseLabels[phase] ?? phase)),
-                          const SizedBox(width: 8),
-                          if (suggestion != null && suggestion != phase && _phaseOrder.indexOf(suggestion) > _phaseOrder.indexOf(phase))
-                            ActionChip(
-                              label: Text('Wechseln: ${_phaseLabels[suggestion] ?? suggestion}'),
-                              onPressed: () => _changePhase(suggestion),
-                            ),
-                        ],
-                      ),
+                      _phaseProgress(context, phase, suggestion),
                     ],
                   ),
                 ),
