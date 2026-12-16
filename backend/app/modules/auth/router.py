@@ -12,7 +12,7 @@ from ...core.mail import mail_configured, send_mail
 from ...core.security import create_access_token, decode_access_token, hash_password, verify_password
 from ...core.storage import get_storage
 from ..trips import service as trips_service
-from . import service
+from . import passkeys, service
 from .schemas import (
     BootstrapRequest,
     InviteAccept,
@@ -20,6 +20,11 @@ from .schemas import (
     InvitePublic,
     LoginRequest,
     NotificationPrefs,
+    PasskeyConfig,
+    PasskeyLoginOptionsRequest,
+    PasskeyLoginRequest,
+    PasskeyPublic,
+    PasskeyRegisterRequest,
     PasswordChange,
     PasswordResetConfirm,
     PasswordResetRequest,
@@ -75,6 +80,49 @@ async def enable_2fa(payload: TwoFaEnable, user: User = Depends(get_current_user
 async def disable_2fa(payload: TwoFaDisable, user: User = Depends(get_current_user)) -> TwoFaStatus:
     await service.disable_totp(user.id, payload.code, payload.password)
     return TwoFaStatus(enabled=False)
+
+
+@router.get("/passkey/config", response_model=PasskeyConfig)
+async def passkey_config() -> PasskeyConfig:
+    return PasskeyConfig(rp_id=settings.webauthn_rp_id, rp_name=settings.webauthn_rp_name)
+
+
+@router.post("/passkey/setup/options")
+async def passkey_register_options(user: User = Depends(get_current_user)) -> dict:
+    return await passkeys.registration_options(user.id, user.email)
+
+
+@router.post("/passkey/setup", response_model=PasskeyPublic, status_code=201)
+async def passkey_register(payload: PasskeyRegisterRequest, user: User = Depends(get_current_user)) -> PasskeyPublic:
+    result = await passkeys.registration_verify(user.id, user.email, payload.challenge_id, payload.credential)
+    return PasskeyPublic(id=result["id"], created_at=result["created_at"])
+
+
+@router.get("/me/passkeys", response_model=list[PasskeyPublic])
+async def passkey_list(user: User = Depends(get_current_user)) -> list[PasskeyPublic]:
+    return [PasskeyPublic(**p) for p in await passkeys.list_passkeys(user.id)]
+
+
+@router.delete("/me/passkeys/{cred_id}")
+async def passkey_delete(cred_id: str, user: User = Depends(get_current_user)) -> dict:
+    await passkeys.delete_passkey(user.id, cred_id)
+    return {"status": "deleted", "id": cred_id}
+
+
+@router.post("/passkey/login/options")
+async def passkey_login_options(payload: PasskeyLoginOptionsRequest) -> dict:
+    return await passkeys.authentication_options(payload.email)
+
+
+@router.post("/passkey/login")
+async def passkey_login(payload: PasskeyLoginRequest, web: int = 0):
+    user = await passkeys.authentication_verify(payload.email, payload.challenge_id, payload.credential)
+    token = create_access_token(user["_id"].removeprefix("user:"))
+    if web:
+        resp = RedirectResponse(url="/admin/", status_code=status.HTTP_303_SEE_OTHER)
+        resp.set_cookie("yotei_token", token, httponly=True, samesite="lax")
+        return resp
+    return TokenResponse(access_token=token)
 
 
 @router.get("/me", response_model=UserPublic)

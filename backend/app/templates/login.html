@@ -34,6 +34,26 @@
             </div>
             <button type="submit" class="btn btn-primary w-100">Anmelden</button>
           </form>
+          <div class="hr-text my-3">oder</div>
+          <button id="passkey-login" type="button" class="btn btn-outline-primary w-100">Mit Passkey anmelden</button>
+          <script src="/static/passkeys.js"></script>
+          <script>
+            window.yoteiPasskeysWeb = true;
+            document.getElementById('passkey-login').addEventListener('click', async function () {
+              const email = document.querySelector('input[name="email"]').value;
+              const btn = this;
+              btn.disabled = true;
+              try {
+                if (!email) throw new Error('Bitte zuerst die E-Mail eingeben');
+                await window.yoteiPasskeys.login(email);
+                window.location.href = '/admin/';
+              } catch (e) {
+                alert('Passkey-Login fehlgeschlagen: ' + e.message);
+              } finally {
+                btn.disabled = false;
+              }
+            });
+          </script>
           {% if oidc_enabled %}
           <div class="hr-text my-3">oder</div>
           <a href="/admin/login/oidc" class="btn btn-outline-secondary w-100">Mit SSO anmelden (OIDC)</a>
