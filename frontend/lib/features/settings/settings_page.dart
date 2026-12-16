@@ -26,6 +26,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _biometricEnabled = false;
   bool _twoFaEnabled = false;
   List<dynamic> _passkeys = [];
+  String _email = '';
+  String _homeTab = 'home';
+  String _theme = 'dark';
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -43,12 +46,17 @@ class _SettingsPageState extends State<SettingsPage> {
       final me = await api.get('/v1/auth/me');
       final notifs = await api.get('/v1/auth/me/notifications');
       final passkeys = await api.get('/v1/auth/me/passkeys') as List<dynamic>;
+      final prefs = await api.get('/v1/auth/me/prefs') as Map<String, dynamic>;
       _locale = await auth.storage.locale();
       _biometricEnabled = await auth.storage.biometricEnabled();
+      final storedTheme = await auth.storage.theme();
       if (mounted) {
         setState(() {
           _nameController.text = me['name']?.toString() ?? '';
           _currency = me['default_currency']?.toString() ?? 'EUR';
+          _email = me['email']?.toString() ?? '';
+          _homeTab = prefs['home_tab']?.toString() ?? 'home';
+          _theme = prefs['theme']?.toString() ?? storedTheme;
           _biometricEnabled = _biometricEnabled && auth.biometricAvailable;
           _twoFaEnabled = me['totp_enabled'] as bool? ?? false;
           _passkeys = passkeys;
@@ -132,6 +140,150 @@ class _SettingsPageState extends State<SettingsPage> {
       final url = resp['avatar_url']?.toString();
       if (url != null) {
         await auth.setAvatarUrl(url);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
+  Future<void> _changeEmail() async {
+    final api = context.read<AuthController>().api!;
+    final emailController = TextEditingController();
+    final passwordController = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('E-Mail ändern'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: emailController,
+              decoration: const InputDecoration(labelText: 'Neue E-Mail', prefixIcon: Icon(Icons.email)),
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: passwordController,
+              decoration: const InputDecoration(labelText: 'Aktuelles Passwort', prefixIcon: Icon(Icons.lock)),
+              obscureText: true,
+              autofillHints: const [AutofillHints.password],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'An die neue Adresse wird ein Bestätigungslink gesendet (nur wenn SMTP konfiguriert ist).',
+              style: TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Änderung anfragen')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) {
+      return;
+    }
+    try {
+      final resp = await api.post('/v1/auth/me/email/change', body: {
+        'new_email': emailController.text.trim(),
+        'password': passwordController.text,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bestätigung an ${resp['new_email']} gesendet — bitte Postfach prüfen.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
+  Future<void> _changePassword() async {
+    final api = context.read<AuthController>().api!;
+    final currentController = TextEditingController();
+    final newController = TextEditingController();
+    final repeatController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Passwort ändern'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: currentController,
+                decoration: const InputDecoration(labelText: 'Aktuelles Passwort', prefixIcon: Icon(Icons.lock)),
+                obscureText: true,
+                autofillHints: const [AutofillHints.password],
+                validator: (v) => (v == null || v.isEmpty) ? 'Pflichtfeld' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: newController,
+                decoration: const InputDecoration(labelText: 'Neues Passwort', prefixIcon: Icon(Icons.lock_outline)),
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                validator: (v) => (v == null || v.length < 10) ? 'Mindestens 10 Zeichen' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: repeatController,
+                decoration:
+                    const InputDecoration(labelText: 'Neues Passwort wiederholen', prefixIcon: Icon(Icons.lock_outline)),
+                obscureText: true,
+                validator: (v) => v != newController.text ? 'Passwörter stimmen nicht überein' : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(context).pop(true);
+              }
+            },
+            child: const Text('Speichern'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) {
+      return;
+    }
+    try {
+      await api.post('/v1/auth/me/password', body: {
+        'current_password': currentController.text,
+        'new_password': newController.text,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Passwort geändert')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
+  Future<void> _saveDisplay() async {
+    final auth = context.read<AuthController>();
+    try {
+      await auth.api!.put('/v1/auth/me/prefs', body: {'home_tab': _homeTab, 'theme': _theme});
+      await auth.setTheme(_theme);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Darstellung gespeichert')));
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -368,6 +520,51 @@ class _SettingsPageState extends State<SettingsPage> {
                   onPressed: _saving ? null : _saveProfile,
                   icon: const Icon(Icons.save),
                   label: const Text('Speichern'),
+                ),
+                const SizedBox(height: 24),
+                Text('Konto', style: Theme.of(context).textTheme.titleMedium),
+                ListTile(
+                  leading: const Icon(Icons.email),
+                  title: const Text('E-Mail'),
+                  subtitle: Text(_email),
+                  trailing: OutlinedButton(onPressed: _changeEmail, child: const Text('Ändern')),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.lock),
+                  title: const Text('Passwort'),
+                  subtitle: const Text('Passwort ändern'),
+                  trailing: OutlinedButton(onPressed: _changePassword, child: const Text('Ändern')),
+                ),
+                const SizedBox(height: 24),
+                Text('Darstellung', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: _homeTab,
+                  decoration: const InputDecoration(labelText: 'Startseite', prefixIcon: Icon(Icons.home)),
+                  items: const [
+                    DropdownMenuItem(value: 'home', child: Text('Reise')),
+                    DropdownMenuItem(value: 'ideas', child: Text('Ideen')),
+                    DropdownMenuItem(value: 'expenses', child: Text('Ausgaben')),
+                    DropdownMenuItem(value: 'reviews', child: Text('Rezensionen')),
+                  ],
+                  onChanged: (v) => setState(() => _homeTab = v ?? _homeTab),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: _theme,
+                  decoration: const InputDecoration(labelText: 'Design', prefixIcon: Icon(Icons.palette)),
+                  items: const [
+                    DropdownMenuItem(value: 'system', child: Text('System')),
+                    DropdownMenuItem(value: 'dark', child: Text('Dunkel')),
+                    DropdownMenuItem(value: 'light', child: Text('Hell')),
+                  ],
+                  onChanged: (v) => setState(() => _theme = v ?? _theme),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _saveDisplay,
+                  icon: const Icon(Icons.save),
+                  label: const Text('Darstellung speichern'),
                 ),
                 const SizedBox(height: 24),
                 Text('Benachrichtigungen', style: Theme.of(context).textTheme.titleMedium),

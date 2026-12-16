@@ -41,14 +41,22 @@ class _YoteiAppState extends State<YoteiApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider.value(
       value: _auth,
-      child: MaterialApp(
-        title: 'Yotei',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          brightness: Brightness.dark,
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark),
-        ),
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: _auth.themeMode,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'Yotei',
+          debugShowCheckedModeBanner: false,
+          themeMode: mode,
+          theme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.light,
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.light),
+          ),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.dark,
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark),
+          ),
         home: AnimatedBuilder(
           animation: _auth,
           builder: (context, _) {
@@ -63,6 +71,7 @@ class _YoteiAppState extends State<YoteiApp> with WidgetsBindingObserver {
             }
             return const HomeShell();
           },
+        ),
         ),
       ),
     );

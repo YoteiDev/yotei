@@ -28,10 +28,30 @@ class _HomeShellState extends State<HomeShell> {
     (Icons.rate_review, 'Rezensionen', ReviewsPage.new),
   ];
 
+  static const _homeTabs = ['home', 'ideas', 'expenses', 'reviews'];
+
   @override
   void initState() {
     super.initState();
     _loadTrips();
+    _loadPrefs();
+  }
+
+  Future<void> _loadPrefs() async {
+    final api = context.read<AuthController>().api;
+    if (api == null) {
+      return;
+    }
+    try {
+      final prefs = await api.get('/v1/auth/me/prefs') as Map<String, dynamic>;
+      final tab = prefs['home_tab']?.toString();
+      final idx = _homeTabs.indexOf(tab ?? '');
+      if (idx >= 0 && mounted) {
+        setState(() => _index = idx);
+      }
+    } catch (_) {
+      // default tab stays
+    }
   }
 
   Future<void> _loadTrips() async {

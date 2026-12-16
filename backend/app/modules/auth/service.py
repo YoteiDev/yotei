@@ -290,6 +290,59 @@ async def disable_totp(user_id: str, code: str | None, password: str | None) -> 
     return doc
 
 
+EMAIL_CHANGE_TTL_HOURS = 24
+
+
+async def request_email_change(user_id: str, new_email: str, password: str) -> dict:
+    from ...core.mail import mail_configured, send_mail
+
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
+    if not verify_password(password, doc.get("password_hash", "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    if not mail_configured():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="E-Mail-Versand ist nicht konfiguriert (SMTP) — E-Mail-Änderung nicht möglich",
+        )
+    existing = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": new_email})
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use")
+    token = new_token()
+    change = {
+        "_id": f"email_change:{secrets.token_hex(8)}",
+        "type": "email_change",
+        "user_id": user_id,
+        "new_email": new_email,
+        "token_hash": token_hash(token),
+        "created_at": utcnow(),
+        "expires_at": (datetime.now(timezone.utc) + timedelta(hours=EMAIL_CHANGE_TTL_HOURS)).isoformat(),
+    }
+    await couch.db.put_doc(settings.couchdb_db, change)
+    send_mail(
+        new_email,
+        "Yotei E-Mail-Adresse bestätigen",
+        f"Bestätige die neue E-Mail-Adresse: POST /v1/auth/email/confirm mit token={token} (24h gültig).",
+    )
+    return {"status": "confirmation_sent", "new_email": new_email}
+
+
+async def confirm_email_change(token: str) -> dict:
+    matches = await couch.db.find_docs(settings.couchdb_db, {"type": "email_change", "token_hash": token_hash(token)})
+    if not matches:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid confirmation token")
+    change = matches[0]
+    if datetime.fromisoformat(change["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Confirmation token expired")
+    user = await couch.db.get_doc(settings.couchdb_db, f"user:{change['user_id']}")
+    existing = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": change["new_email"]})
+    if existing and existing[0]["_id"] != user["_id"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use")
+    user["email"] = change["new_email"]
+    await couch.db.put_doc(settings.couchdb_db, user)
+    await couch.db.delete_doc(settings.couchdb_db, change["_id"])
+    return {"status": "email_updated", "email": user["email"]}
+
+
 async def verify_login_totp(user_doc: dict, otp_code: str | None) -> None:
     if not user_totp_enabled(user_doc):
         return

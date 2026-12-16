@@ -90,6 +90,8 @@ class BootstrapRequest(BaseModel):
 
 class UserPrefs(BaseModel):
     selected_trip_id: str | None = None
+    home_tab: str | None = None
+    theme: str | None = None
 
 
 class UserPublic(BaseModel):
@@ -137,6 +139,20 @@ class PasswordResetConfirm(BaseModel):
 class ProfileUpdate(BaseModel):
     name: str | None = None
     default_currency: str | None = None
+
+
+class EmailChangeRequest(BaseModel):
+    new_email: EmailStr
+    password: str
+
+
+class EmailChangeConfirm(BaseModel):
+    token: str
+
+
+class ServerConfig(BaseModel):
+    mail_configured: bool
+    oidc_enabled: bool
 
 
 class PasswordChange(BaseModel):
