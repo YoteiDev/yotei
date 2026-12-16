@@ -35,7 +35,7 @@ class Settings(BaseSettings):
 
     webauthn_rp_id: str = "localhost"
     webauthn_rp_name: str = "Yotei"
-    webauthn_origins: str = "http://localhost:8000"
+    webauthn_origins: str = ""  # leer = automatisch aus public_base_url
 
     smtp_host: str = ""
     smtp_port: int = 587

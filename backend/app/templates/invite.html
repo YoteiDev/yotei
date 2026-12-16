@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yotei — Einladung</title>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
+</head>
+<body class="d-flex flex-column">
+  <div class="page page-center">
+    <div class="container container-tight py-4">
+      <div class="card card-md">
+        <div class="card-body">
+          <h2 class="h2 text-center mb-4">Yotei Einladung</h2>
+          {% if error %}
+          <div class="alert alert-danger py-2">{{ error }}</div>
+          {% endif %}
+          {% if valid %}
+          <p class="text-center">
+            Einladung für <strong>{{ email }}</strong>{% if trip_title %} zur Reise <strong>{{ trip_title }}</strong>{% endif %}
+            (Rolle: {{ trip_role }}, gültig bis {{ expires_at }})
+          </p>
+          <form method="post" action="/invite/{{ token }}">
+            <div class="mb-3">
+              <label class="form-label">Name</label>
+              <input type="text" name="name" class="form-control" required autocomplete="name">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Passwort</label>
+              <input type="password" name="password" class="form-control" required minlength="10" autocomplete="new-password">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Standardwährung</label>
+              <input type="text" name="default_currency" class="form-control" value="EUR" maxlength="3">
+            </div>
+            <button type="submit" class="btn btn-primary w-100">Konto erstellen &amp; Einladung annehmen</button>
+          </form>
+          {% else %}
+          <p class="text-center text-danger">Diese Einladung ist ungültig, abgelaufen oder wurde bereits eingelöst.</p>
+          {% endif %}
+        </div>
+      </div>
+      <p class="text-center mt-3"><a href="/status">Öffentliche Statusseite</a></p>
+    </div>
+  </div>
+</body>
+</html>
