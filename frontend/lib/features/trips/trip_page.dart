@@ -7,9 +7,10 @@ import 'timeline_page.dart';
 import 'trip_invite_page.dart';
 
 class TripPage extends StatefulWidget {
-  const TripPage({super.key, required this.trip});
+  const TripPage({super.key, required this.trip, this.onDeleted});
 
   final Map<String, dynamic>? trip;
+  final VoidCallback? onDeleted;
 
   @override
   State<TripPage> createState() => _TripPageState();
@@ -77,6 +78,42 @@ class _TripPageState extends State<TripPage> {
           _error = e.detail;
           _loading = false;
         });
+      }
+    }
+  }
+
+  Future<void> _deleteTrip() async {
+    final api = context.read<AuthController>().api!;
+    final id = widget.trip!['id'].toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reise löschen?'),
+        content: Text(
+          '„${widget.trip!['title'] ?? 'Reise'}“ wird endgültig gelöscht — inklusive Zeitplan, Ausgaben und Teilnehmer-Zuordnungen. Das kann nicht rückgängig gemacht werden.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Endgültig löschen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      await api.delete('/v1/trips/$id');
+      if (mounted) {
+        widget.onDeleted?.call();
+        Navigator.of(context).pop();
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
     }
   }
@@ -287,6 +324,17 @@ class _TripPageState extends State<TripPage> {
               },
             ),
           ),
+          if (phase == 'planning') ...[
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
+                title: Text('Reise löschen', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                subtitle: const Text('Nur in der Planungsphase möglich'),
+                onTap: _deleteTrip,
+              ),
+            ),
+          ],
         ],
       ),
     );

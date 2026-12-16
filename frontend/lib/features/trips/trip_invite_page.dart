@@ -54,6 +54,55 @@ class _TripInvitePageState extends State<TripInvitePage> {
     }
   }
 
+  Future<bool> _confirm(String title, String message) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Ja, entfernen'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _revokeInvite(String inviteId, String email) async {
+    final api = context.read<AuthController>().api!;
+    if (!await _confirm('Einladung widerrufen?', 'Die Einladung für $email wird widerrufen. Der Link funktioniert nicht mehr.')) {
+      return;
+    }
+    try {
+      await api.delete('/v1/trips/${widget.tripId}/invites/$inviteId');
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
+      }
+    }
+  }
+
+  Future<void> _removeMember(String userId, String label) async {
+    final api = context.read<AuthController>().api!;
+    if (!await _confirm('Teilnehmer entfernen?', '$label wird aus der Reise entfernt.')) {
+      return;
+    }
+    try {
+      await api.delete('/v1/trips/${widget.tripId}/participants/$userId');
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
+      }
+    }
+  }
+
   Future<void> _changeRole(String userId, String role) async {
     final api = context.read<AuthController>().api!;
     try {
@@ -259,18 +308,31 @@ class _TripInvitePageState extends State<TripInvitePage> {
                         leading: const Icon(Icons.person),
                         title: Text(m['name']?.toString().isNotEmpty == true ? m['name'].toString() : m['email'].toString()),
                         subtitle: Text(m['email'].toString()),
-                        trailing: DropdownButton<String>(
-                          value: m['role']?.toString(),
-                          items: const [
-                            DropdownMenuItem(value: 'owner', child: Text('Owner')),
-                            DropdownMenuItem(value: 'editor', child: Text('Editor')),
-                            DropdownMenuItem(value: 'viewer', child: Text('Viewer')),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DropdownButton<String>(
+                              value: m['role']?.toString(),
+                              items: const [
+                                DropdownMenuItem(value: 'owner', child: Text('Owner')),
+                                DropdownMenuItem(value: 'editor', child: Text('Editor')),
+                                DropdownMenuItem(value: 'viewer', child: Text('Viewer')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  _changeRole(m['user_id'].toString(), v);
+                                }
+                              },
+                            ),
+                            IconButton(
+                              tooltip: 'Entfernen',
+                              onPressed: () => _removeMember(
+                                m['user_id'].toString(),
+                                m['name']?.toString().isNotEmpty == true ? m['name'].toString() : m['email'].toString(),
+                              ),
+                              icon: const Icon(Icons.person_remove, color: Colors.red),
+                            ),
                           ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              _changeRole(m['user_id'].toString(), v);
-                            }
-                          },
                         ),
                       ),
                     ),
@@ -299,6 +361,11 @@ class _TripInvitePageState extends State<TripInvitePage> {
                               tooltip: 'Link teilen',
                               onPressed: () => Share.share(inv['link'].toString(), subject: 'Yotei Einladung: ${widget.tripTitle}'),
                               icon: const Icon(Icons.share),
+                            ),
+                            IconButton(
+                              tooltip: 'Widerrufen',
+                              onPressed: () => _revokeInvite(inv['id'].toString(), inv['email'].toString()),
+                              icon: const Icon(Icons.delete_outline, color: Colors.red),
                             ),
                           ],
                         ),

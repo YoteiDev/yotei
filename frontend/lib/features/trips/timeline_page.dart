@@ -89,6 +89,76 @@ class _TimelinePageState extends State<TimelinePage> {
 
   static String _fmtDay(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  Future<bool> _confirm(String title, String message) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Ja, entfernen'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _poiOptions(Map<String, dynamic> poi) async {
+    final api = context.read<AuthController>().api!;
+    final onlyThisTrip = ((poi['trip_ids'] as List? ?? []).length <= 1);
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(poi['name']?.toString() ?? 'POI'),
+        content: const Text('Was soll mit diesem POI passieren? (Ideen bleiben im Ideenspeicher, POIs anderer Reisen bleiben erhalten.)'),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              final messenger = ScaffoldMessenger.of(context);
+              final trips = ((poi['trip_ids'] as List? ?? []).where((t) => t.toString() != _tripId).toList());
+              if (await _confirm('Aus Reise entfernen?', 'Der POI bleibt in anderen Reisen/Ideen erhalten, wird hier aber entfernt.')) {
+                try {
+                  await api.patch('/v1/pois/${poi['id']}', body: {'trip_ids': trips});
+                  await _load();
+                } on ApiException catch (e) {
+                  if (mounted) {
+                    messenger.showSnackBar(SnackBar(content: Text(e.detail)));
+                  }
+                }
+              }
+            },
+            child: const Text('Aus dieser Reise entfernen'),
+          ),
+          if (onlyThisTrip)
+            TextButton(
+              onPressed: () async {
+                Navigator.of(context).pop();
+                final messenger = ScaffoldMessenger.of(context);
+                if (await _confirm('POI endgültig löschen?', 'Der POI wird komplett gelöscht. Rückgängig ist das nicht.')) {
+                  try {
+                    await api.delete('/v1/pois/${poi['id']}');
+                    await _load();
+                  } on ApiException catch (e) {
+                    if (mounted) {
+                      messenger.showSnackBar(SnackBar(content: Text(e.detail)));
+                    }
+                  }
+                }
+              },
+              child: const Text('Endgültig löschen', style: TextStyle(color: Colors.red)),
+            ),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Abbrechen')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _addPoiToDay(Map<String, dynamic> poi, DateTime day) async {
     final api = context.read<AuthController>().api!;
     try {
@@ -345,6 +415,36 @@ class _TimelinePageState extends State<TimelinePage> {
     );
   }
 
+  List<CircleMarker> _outlines() {
+    double radiusFor(Map<String, dynamic> p) {
+      final cat = p['category']?.toString() ?? '';
+      final details = (p['details'] as Map?)?.cast<String, dynamic>() ?? {};
+      if (details['radius_m'] is num) {
+        return (details['radius_m'] as num).toDouble();
+      }
+      if (cat == 'city' || cat == 'town') {
+        return 8000;
+      }
+      if (cat == 'village') {
+        return 3000;
+      }
+      return 1000;
+    }
+
+    return [
+      for (final p in _pois)
+        if (p['latitude'] != null && p['longitude'] != null)
+          CircleMarker(
+            point: LatLng((p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()),
+            radius: radiusFor(p as Map<String, dynamic>),
+            useRadiusInMeter: true,
+            color: Colors.transparent,
+            borderColor: Colors.teal,
+            borderStrokeWidth: 2,
+          ),
+    ];
+  }
+
   List<Marker> _markers() {
     return [
       for (final p in _pois)
@@ -390,14 +490,17 @@ class _TimelinePageState extends State<TimelinePage> {
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: LongPressDraggable<Map<String, dynamic>>(
-                              data: p as Map<String, dynamic>,
+                              data: p,
                               feedback: Material(
                                 color: Colors.transparent,
                                 child: Chip(label: Text(p['name']?.toString() ?? 'POI')),
                               ),
-                              child: Chip(
-                                avatar: const Icon(Icons.place, size: 16),
-                                label: Text(p['name']?.toString() ?? 'POI'),
+                              child: GestureDetector(
+                                onTap: () => _poiOptions(p),
+                                child: Chip(
+                                  avatar: const Icon(Icons.place, size: 16),
+                                  label: Text(p['name']?.toString() ?? 'POI'),
+                                ),
                               ),
                             ),
                           ),
@@ -491,6 +594,7 @@ class _TimelinePageState extends State<TimelinePage> {
                           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           userAgentPackageName: 'com.example.yotei',
                         ),
+                        CircleLayer(circles: _outlines()),
                         MarkerLayer(markers: _markers()),
                       ],
                     ),
