@@ -46,6 +46,12 @@ class AppStorage {
   Future<void> setBiometricEnabled(bool enabled) =>
       _secure.write(key: _biometricKey, value: enabled ? '1' : '0');
 
+  static const _themeKey = 'theme';
+
+  Future<String> theme() async => (await _secure.read(key: _themeKey)) ?? 'dark';
+
+  Future<void> setTheme(String theme) => _secure.write(key: _themeKey, value: theme);
+
   Future<int?> unlockedAt() async => int.tryParse((await _secure.read(key: _unlockedAtKey)) ?? '');
 
   Future<void> setUnlockedAt(int epochMillis) =>

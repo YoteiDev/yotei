@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'api_client.dart';
@@ -18,6 +18,12 @@ class AuthController extends ChangeNotifier {
   bool locked = false;
   bool biometricAvailable = false;
   bool biometricEnabled = false;
+  final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.dark);
+
+  Future<void> setTheme(String theme) async {
+    await storage.setTheme(theme);
+    themeMode.value = theme == 'light' ? ThemeMode.light : theme == 'system' ? ThemeMode.system : ThemeMode.dark;
+  }
 
   Future<void> restoreSession() async {
     final server = await storage.serverUrl();
@@ -37,6 +43,12 @@ class AuthController extends ChangeNotifier {
       }
     }
     biometricEnabled = await storage.biometricEnabled();
+    final storedTheme = await storage.theme();
+    themeMode.value = storedTheme == 'light'
+        ? ThemeMode.light
+        : storedTheme == 'system'
+            ? ThemeMode.system
+            : ThemeMode.dark;
     if (user != null) {
       try {
         final supported = await localAuth.isDeviceSupported();

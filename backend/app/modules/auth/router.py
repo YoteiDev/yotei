@@ -15,6 +15,8 @@ from ..trips import service as trips_service
 from . import passkeys, service
 from .schemas import (
     BootstrapRequest,
+    EmailChangeConfirm,
+    EmailChangeRequest,
     InviteAccept,
     InviteCreate,
     InvitePublic,
@@ -29,6 +31,7 @@ from .schemas import (
     PasswordResetConfirm,
     PasswordResetRequest,
     ProfileUpdate,
+    ServerConfig,
     TokenResponse,
     TwoFaDisable,
     TwoFaEnable,
@@ -148,8 +151,13 @@ async def get_prefs(
     prefs = await couch.db.find_docs(
         settings.couchdb_db, {"type": "user_pref", "instance_id": instance_id, "user_id": user.id}
     )
-    if prefs and prefs[0].get("prefs", {}).get("selected_trip_id"):
-        return UserPrefs(selected_trip_id=prefs[0]["prefs"]["selected_trip_id"])
+    if prefs:
+        stored = prefs[0].get("prefs", {})
+        return UserPrefs(
+            selected_trip_id=stored.get("selected_trip_id"),
+            home_tab=stored.get("home_tab"),
+            theme=stored.get("theme"),
+        )
     active = await trips_service.active_trip(instance_id, date.today())
     return UserPrefs(selected_trip_id=active["_id"] if active else None)
 
@@ -172,9 +180,34 @@ async def put_prefs(
     prefs = doc.get("prefs", {})
     if payload.selected_trip_id is not None:
         prefs["selected_trip_id"] = payload.selected_trip_id
+    if payload.home_tab is not None:
+        prefs["home_tab"] = payload.home_tab
+    if payload.theme is not None:
+        prefs["theme"] = payload.theme
     doc["prefs"] = prefs
     await couch.db.put_doc(settings.couchdb_db, doc)
-    return UserPrefs(selected_trip_id=prefs.get("selected_trip_id"))
+    return UserPrefs(
+        selected_trip_id=prefs.get("selected_trip_id"),
+        home_tab=prefs.get("home_tab"),
+        theme=prefs.get("theme"),
+    )
+
+
+@router.get("/server-config", response_model=ServerConfig)
+async def server_config() -> ServerConfig:
+    from ...core.mail import mail_configured
+
+    return ServerConfig(mail_configured=mail_configured(), oidc_enabled=settings.oidc_enabled)
+
+
+@router.post("/me/email/change")
+async def email_change(payload: EmailChangeRequest, user: User = Depends(get_current_user)) -> dict:
+    return await service.request_email_change(user.id, payload.new_email, payload.password)
+
+
+@router.post("/email/confirm")
+async def email_confirm(payload: EmailChangeConfirm) -> dict:
+    return await service.confirm_email_change(payload.token)
 
 
 @router.post("/me/password")
