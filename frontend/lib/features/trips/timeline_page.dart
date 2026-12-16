@@ -120,6 +120,7 @@ class _TimelinePageState extends State<TimelinePage> {
           TextButton(
             onPressed: () async {
               Navigator.of(context).pop();
+              final messenger = ScaffoldMessenger.of(context);
               final trips = ((poi['trip_ids'] as List? ?? []).where((t) => t.toString() != _tripId).toList());
               if (await _confirm('Aus Reise entfernen?', 'Der POI bleibt in anderen Reisen/Ideen erhalten, wird hier aber entfernt.')) {
                 try {
@@ -127,7 +128,7 @@ class _TimelinePageState extends State<TimelinePage> {
                   await _load();
                 } on ApiException catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
+                    messenger.showSnackBar(SnackBar(content: Text(e.detail)));
                   }
                 }
               }
@@ -138,13 +139,14 @@ class _TimelinePageState extends State<TimelinePage> {
             TextButton(
               onPressed: () async {
                 Navigator.of(context).pop();
+                final messenger = ScaffoldMessenger.of(context);
                 if (await _confirm('POI endgültig löschen?', 'Der POI wird komplett gelöscht. Rückgängig ist das nicht.')) {
                   try {
                     await api.delete('/v1/pois/${poi['id']}');
                     await _load();
                   } on ApiException catch (e) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
+                      messenger.showSnackBar(SnackBar(content: Text(e.detail)));
                     }
                   }
                 }
@@ -488,13 +490,13 @@ class _TimelinePageState extends State<TimelinePage> {
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: LongPressDraggable<Map<String, dynamic>>(
-                              data: p as Map<String, dynamic>,
+                              data: p,
                               feedback: Material(
                                 color: Colors.transparent,
                                 child: Chip(label: Text(p['name']?.toString() ?? 'POI')),
                               ),
                               child: GestureDetector(
-                                onTap: () => _poiOptions(p as Map<String, dynamic>),
+                                onTap: () => _poiOptions(p),
                                 child: Chip(
                                   avatar: const Icon(Icons.place, size: 16),
                                   label: Text(p['name']?.toString() ?? 'POI'),
