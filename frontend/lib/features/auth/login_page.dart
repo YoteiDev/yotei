@@ -147,6 +147,50 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> _forgotPassword() async {
+    final server = ApiClient.normalizeServerUrl(_serverController.text);
+    if (server.isEmpty || server == 'https://') {
+      setState(() => _error = 'Bitte zuerst die Server-URL eingeben');
+      return;
+    }
+    final client = ApiClient(serverUrl: server);
+    try {
+      final config = await client.get('/v1/auth/server-config') as Map<String, dynamic>;
+      if (config['mail_configured'] != true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Passwort-Reset nicht möglich — E-Mail-Versand (SMTP) ist nicht konfiguriert.'),
+            ),
+          );
+        }
+        return;
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+      return;
+    }
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() => _error = 'Bitte zuerst die E-Mail eingeben');
+      return;
+    }
+    try {
+      await client.post('/v1/auth/password-reset/request', body: {'email': email});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Falls die Adresse existiert, wurde ein Reset-Link versendet.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -238,6 +282,11 @@ class _LoginPageState extends State<LoginPage> {
                         )
                       : const Icon(Icons.login),
                   label: const Text('Anmelden'),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: _loading ? null : _forgotPassword,
+                  child: const Text('Passwort vergessen?'),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
