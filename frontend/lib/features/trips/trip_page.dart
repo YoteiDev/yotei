@@ -324,6 +324,17 @@ class _TripPageState extends State<TripPage> {
               },
             ),
           ),
+          if (phase == 'planning') ...[
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
+                title: Text('Reise löschen', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                subtitle: const Text('Nur in der Planungsphase möglich'),
+                onTap: _deleteTrip,
+              ),
+            ),
+          ],
         ],
       ),
     );
