@@ -322,6 +322,18 @@ async def update_itinerary_item(
     return ItineraryItem(**trips_service.doc_to_model(raw, ItineraryItem))
 
 
+@router.delete("/pois/{poi_id}", status_code=204)
+async def delete_poi(
+    poi_id: str,
+    instance_id: str = Depends(get_instance_id),
+    user: User = Depends(get_current_user),
+) -> None:
+    poi = await couch.db.get_doc(settings.couchdb_db, poi_id)
+    if poi.get("instance_id") != instance_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="POI not found")
+    await couch.db.delete_doc(settings.couchdb_db, poi_id)
+
+
 @router.delete("/itinerary/{item_id}", status_code=204)
 async def delete_itinerary_item(
     item_id: str,
