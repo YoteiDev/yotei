@@ -8,6 +8,7 @@ import '../home/home_page.dart';
 import '../ideas/ideas_page.dart';
 import '../reviews/reviews_page.dart';
 import '../settings/settings_page.dart';
+import '../trips/trip_page.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -17,41 +18,26 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  static const int tabHome = 0;
+  static const int tabTrip = 1;
+
+  int _index = tabHome;
   List<dynamic> _trips = [];
   String? _selectedTripId;
 
   static const _tabs = [
-    (Icons.luggage, 'Reise', HomePage.new),
-    (Icons.lightbulb, 'Ideen', IdeasPage.new),
+    (Icons.home, 'Home', HomePage.new),
+    (Icons.luggage, 'Reise', null),
     (Icons.receipt_long, 'Ausgaben', ExpensesPage.new),
+    (Icons.lightbulb, 'Ideen', IdeasPage.new),
     (Icons.rate_review, 'Rezensionen', ReviewsPage.new),
   ];
-
-  static const _homeTabs = ['home', 'ideas', 'expenses', 'reviews'];
 
   @override
   void initState() {
     super.initState();
     _loadTrips();
-    _loadPrefs();
-  }
-
-  Future<void> _loadPrefs() async {
-    final api = context.read<AuthController>().api;
-    if (api == null) {
-      return;
-    }
-    try {
-      final prefs = await api.get('/v1/auth/me/prefs') as Map<String, dynamic>;
-      final tab = prefs['home_tab']?.toString();
-      final idx = _homeTabs.indexOf(tab ?? '');
-      if (idx >= 0 && mounted) {
-        setState(() => _index = idx);
-      }
-    } catch (_) {
-      // default tab stays
-    }
+    _applyStartView();
   }
 
   Future<void> _loadTrips() async {
@@ -79,6 +65,51 @@ class _HomeShellState extends State<HomeShell> {
       }
     } catch (_) {
       // trips dropdown stays empty
+    }
+  }
+
+  Future<void> _applyStartView() async {
+    final api = context.read<AuthController>().api;
+    if (api == null) {
+      return;
+    }
+    try {
+      final prefs = await api.get('/v1/auth/me/prefs') as Map<String, dynamic>;
+      final startView = prefs['start_view']?.toString() ?? 'home';
+      var index = tabHome;
+      if (startView != 'home') {
+        index = tabTrip;
+        if (startView == 'last_trip' && prefs['selected_trip_id'] != null) {
+          _selectedTripId = prefs['selected_trip_id'].toString();
+        }
+        if (startView == 'active_trip') {
+          try {
+            final active = await api.get('/v1/trips/active');
+            if (active is Map) {
+              _selectedTripId = active['id']?.toString();
+            }
+          } catch (_) {
+            // fallback: erste Reise
+          }
+        }
+      }
+      if (mounted) {
+        setState(() => _index = index);
+      }
+    } catch (_) {
+      // default: Home-Tab
+    }
+  }
+
+  Future<void> _selectTrip(String? id) async {
+    setState(() => _selectedTripId = id);
+    final api = context.read<AuthController>().api;
+    if (api != null && id != null) {
+      try {
+        await api.put('/v1/auth/me/prefs', body: {'selected_trip_id': id});
+      } catch (_) {
+        // Pref ist best effort
+      }
     }
   }
 
@@ -129,7 +160,8 @@ class _HomeShellState extends State<HomeShell> {
       final trip = await api.post('/v1/trips', body: {'title': title}) as Map<String, dynamic>;
       await _loadTrips();
       if (mounted) {
-        setState(() => _selectedTripId = trip['id']?.toString());
+        await _selectTrip(trip['id']?.toString());
+        setState(() => _index = tabTrip);
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -138,12 +170,20 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Map<String, dynamic>? get _selectedTrip {
+    for (final t in _trips) {
+      if (t['id'].toString() == _selectedTripId) {
+        return t as Map<String, dynamic>;
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
-    final selectedValid = _trips.any((t) => t['id'].toString() == _selectedTripId);
-    final selectedTitle = selectedValid
-        ? (_trips.firstWhere((t) => t['id'].toString() == _selectedTripId)['title']?.toString() ?? 'Reise')
+    final selectedTitle = _selectedTrip != null
+        ? (_selectedTrip!['title']?.toString() ?? 'Reise')
         : 'Reise wählen';
     return Scaffold(
       appBar: AppBar(
@@ -152,7 +192,7 @@ class _HomeShellState extends State<HomeShell> {
             if (value == _newTripValue) {
               _createTrip();
             } else {
-              setState(() => _selectedTripId = value);
+              _selectTrip(value);
             }
           },
           itemBuilder: (context) => [
@@ -205,7 +245,13 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: IndexedStack(
         index: _index,
-        children: [for (final tab in _tabs) tab.$3()],
+        children: [
+          const HomePage(),
+          TripPage(trip: _selectedTrip),
+          const ExpensesPage(),
+          const IdeasPage(),
+          const ReviewsPage(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,

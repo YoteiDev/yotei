@@ -27,7 +27,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _twoFaEnabled = false;
   List<dynamic> _passkeys = [];
   String _email = '';
-  String _homeTab = 'home';
+  String _startView = 'home';
   String _theme = 'dark';
   bool _loading = true;
   bool _saving = false;
@@ -55,7 +55,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _nameController.text = me['name']?.toString() ?? '';
           _currency = me['default_currency']?.toString() ?? 'EUR';
           _email = me['email']?.toString() ?? '';
-          _homeTab = prefs['home_tab']?.toString() ?? 'home';
+          _startView = prefs['start_view']?.toString() ?? 'home';
           _theme = prefs['theme']?.toString() ?? storedTheme;
           _biometricEnabled = _biometricEnabled && auth.biometricAvailable;
           _twoFaEnabled = me['totp_enabled'] as bool? ?? false;
@@ -280,7 +280,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _saveDisplay() async {
     final auth = context.read<AuthController>();
     try {
-      await auth.api!.put('/v1/auth/me/prefs', body: {'home_tab': _homeTab, 'theme': _theme});
+      await auth.api!.put('/v1/auth/me/prefs', body: {'start_view': _startView, 'theme': _theme});
       await auth.setTheme(_theme);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Darstellung gespeichert')));
@@ -539,15 +539,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 Text('Darstellung', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: _homeTab,
-                  decoration: const InputDecoration(labelText: 'Startseite', prefixIcon: Icon(Icons.home)),
+                  value: _startView,
+                  decoration: const InputDecoration(labelText: 'Beim Öffnen der App', prefixIcon: Icon(Icons.home)),
                   items: const [
-                    DropdownMenuItem(value: 'home', child: Text('Reise')),
-                    DropdownMenuItem(value: 'ideas', child: Text('Ideen')),
-                    DropdownMenuItem(value: 'expenses', child: Text('Ausgaben')),
-                    DropdownMenuItem(value: 'reviews', child: Text('Rezensionen')),
+                    DropdownMenuItem(value: 'home', child: Text('Home (Übersicht)')),
+                    DropdownMenuItem(value: 'last_trip', child: Text('Zuletzt ausgewählte Reise')),
+                    DropdownMenuItem(value: 'active_trip', child: Text('Aktuell laufende Reise')),
                   ],
-                  onChanged: (v) => setState(() => _homeTab = v ?? _homeTab),
+                  onChanged: (v) => setState(() => _startView = v ?? _startView),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
