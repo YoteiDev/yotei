@@ -173,3 +173,21 @@ def test_transit_link_generation(fake_db, monkeypatch):
     assert "google.com/maps/dir" in link["url"]
     assert "travelmode=transit" in link["url"]
     assert "41.89" in link["url"]
+
+
+def test_itinerary_item_end_date_roundtrip(fake_db, monkeypatch, tmp_path):
+    from app.core.security import create_access_token, hash_password
+    monkeypatch.setattr(settings, "storage_backend", "local")
+    monkeypatch.setattr(settings, "storage_dir", str(tmp_path / "s"))
+    fake_db.docs["user:u1"] = {"_id": "user:u1", "type": "user", "email": "a@b.c", "name": "A",
+                              "password_hash": hash_password("supersecret1"), "status": "active"}
+    fake_db.docs["membership:default:u1"] = {"_id": "membership:default:u1", "type": "membership",
+                                              "instance_id": "default", "user_id": "u1", "role": "admin"}
+    h = {"Authorization": f"Bearer {create_access_token('u1')}", "X-Instance-ID": "default"}
+    trip = client.post("/v1/trips", json={"title": "T"}, headers=h).json()
+    r = client.post(f"/v1/trips/{trip['id']}/itinerary", json={
+        "date": "2026-07-01", "end_date": "2026-07-03", "time": "10:00", "title": "Hotel",
+    }, headers=h)
+    assert r.status_code == 201 and r.json()["end_date"] == "2026-07-03"
+    items = client.get(f"/v1/trips/{trip['id']}/itinerary", headers=h).json()
+    assert items[0]["end_date"] == "2026-07-03"

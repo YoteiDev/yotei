@@ -13,6 +13,9 @@ dependencies:
   provider: ^6.1.2
   share_handler: ^0.0.7
   share_plus: ^10.1.0
+  flutter_map: ^8.1.0
+  latlong2: ^0.9.1
+  table_calendar: ^3.1.1
   flutter_secure_storage: ^9.2.2
   local_auth: ^2.3.0
   webview_flutter: ^4.10.0

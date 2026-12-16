@@ -135,6 +135,7 @@ class Flight(BaseModel):
 
 class ItineraryItemCreate(BaseModel):
     date: str
+    end_date: str | None = None
     time: str | None = None
     title: str
     ref_type: str | None = None
@@ -145,6 +146,7 @@ class ItineraryItemCreate(BaseModel):
 
 class ItineraryItemUpdate(BaseModel):
     date: str | None = None
+    end_date: str | None = None
     time: str | None = None
     title: str | None = None
     ref_type: str | None = None
@@ -159,6 +161,7 @@ class ItineraryItem(BaseModel):
     instance_id: str
     trip_id: str
     date: str
+    end_date: str | None = None
     time: str | None = None
     title: str
     ref_type: str | None = None

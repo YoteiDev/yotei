@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/auth_controller.dart';
+import 'timeline_page.dart';
 import 'trip_invite_page.dart';
 
 class TripPage extends StatefulWidget {
@@ -117,7 +118,9 @@ class _TripPageState extends State<TripPage> {
     switch (phase) {
       case 'planning':
         return [
-          _card(context, Icons.event_note, 'Zeitplan', '${c('itinerary_item')} Termine/Einträge', onTap: () {}),
+          _card(context, Icons.event_note, 'Zeitplan', '${c('itinerary_item')} Termine/Einträge', onTap: () {
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => TimelinePage(trip: widget.trip!)));
+          }),
           _card(context, Icons.account_balance_wallet, 'Budgetplanung', budgetText, onTap: () {}),
           _card(context, Icons.place, 'Ortsliste', '${c('poi')} Orte', onTap: () {}),
           _card(context, Icons.flight_takeoff, 'Flüge', '${c('flight')} Flüge', onTap: () {}),
