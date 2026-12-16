@@ -44,17 +44,38 @@ async def status_json():
 
 @router.get("/admin/login", response_class=HTMLResponse)
 async def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"oidc_enabled": settings.oidc_enabled})
+    return templates.TemplateResponse(
+        request, "login.html", {"oidc_enabled": settings.oidc_enabled, "error": None, "otp_required": False}
+    )
 
 
-@router.post("/admin/login")
-async def login_submit(email: str = Form(...), password: str = Form(...)):
+@router.post("/admin/login", response_class=HTMLResponse)
+async def login_submit(request: Request, email: str = Form(...), password: str = Form(...), otp: str = Form("")):
+    def login_page(error: str | None = None, otp_required: bool = False) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {
+                "oidc_enabled": settings.oidc_enabled,
+                "error": error,
+                "otp_required": otp_required,
+                "email": email,
+            },
+        )
+
     matches = await couch.db.find_docs(settings.couchdb_db, {"type": "user", "email": email})
     if not matches or not verify_password(password, matches[0].get("password_hash", "")):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+        return login_page("E-Mail oder Passwort falsch.")
     user_doc = matches[0]
     if user_doc.get("status") != "active":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is not active")
+    if auth_service.user_totp_enabled(user_doc):
+        from ...core.totp import verify_totp
+
+        if not otp:
+            return login_page("Zwei-Faktor-Code erforderlich.", otp_required=True)
+        if not verify_totp(user_doc["totp_secret"], otp):
+            return login_page("Ungültiger Zwei-Faktor-Code.", otp_required=True)
     token = create_access_token(user_doc["_id"].removeprefix("user:"))
     resp = redirect("/admin/")
     resp.set_cookie("yotei_token", token, httponly=True, samesite="lax")

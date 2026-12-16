@@ -16,8 +16,10 @@ class _LoginPageState extends State<LoginPage> {
   final _serverController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _otpController = TextEditingController();
   bool _loading = false;
   bool _ssoLoading = false;
+  bool _otpRequired = false;
   String? _error;
 
   @override
@@ -36,6 +38,7 @@ class _LoginPageState extends State<LoginPage> {
     _serverController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _otpController.dispose();
     super.dispose();
   }
 
@@ -49,9 +52,17 @@ class _LoginPageState extends State<LoginPage> {
             _serverController.text,
             _emailController.text.trim(),
             _passwordController.text,
+            otpCode: _otpRequired ? _otpController.text.trim() : null,
           );
     } on ApiException catch (e) {
-      setState(() => _error = e.detail);
+      if (e.statusCode == 401 && e.detail == 'otp_required') {
+        setState(() {
+          _otpRequired = true;
+          _error = 'Zwei-Faktor-Code erforderlich';
+        });
+      } else {
+        setState(() => _error = e.detail);
+      }
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -115,35 +126,61 @@ class _LoginPageState extends State<LoginPage> {
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 32),
-                TextField(
-                  controller: _serverController,
-                  decoration: const InputDecoration(
-                    labelText: 'Server',
-                    hintText: 'https://yotei.example.com',
-                    prefixIcon: Icon(Icons.dns),
+                AutofillGroup(
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: _serverController,
+                        decoration: const InputDecoration(
+                          labelText: 'Server',
+                          hintText: 'https://yotei.example.com',
+                          prefixIcon: Icon(Icons.dns),
+                        ),
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        autofillHints: const [AutofillHints.url],
+                        textInputAction: TextInputAction.next,
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _emailController,
+                        decoration: const InputDecoration(
+                          labelText: 'E-Mail',
+                          prefixIcon: Icon(Icons.email),
+                        ),
+                        keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        autofillHints: const [AutofillHints.email],
+                        textInputAction: TextInputAction.next,
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _passwordController,
+                        decoration: const InputDecoration(
+                          labelText: 'Passwort',
+                          prefixIcon: Icon(Icons.lock),
+                        ),
+                        obscureText: true,
+                        autofillHints: const [AutofillHints.password],
+                        textInputAction: _otpRequired ? TextInputAction.next : TextInputAction.done,
+                        onSubmitted: (_) => _login(),
+                      ),
+                      if (_otpRequired) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _otpController,
+                          decoration: const InputDecoration(
+                            labelText: 'Zwei-Faktor-Code',
+                            prefixIcon: Icon(Icons.pin),
+                          ),
+                          keyboardType: TextInputType.number,
+                          autofillHints: const [AutofillHints.oneTimeCode],
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _login(),
+                        ),
+                      ],
+                    ],
                   ),
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _emailController,
-                  decoration: const InputDecoration(
-                    labelText: 'E-Mail',
-                    prefixIcon: Icon(Icons.email),
-                  ),
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _passwordController,
-                  decoration: const InputDecoration(
-                    labelText: 'Passwort',
-                    prefixIcon: Icon(Icons.lock),
-                  ),
-                  obscureText: true,
-                  onSubmitted: (_) => _login(),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
