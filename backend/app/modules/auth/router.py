@@ -21,6 +21,7 @@ from .schemas import (
     InviteCreate,
     InvitePublic,
     LoginRequest,
+    NotificationItem,
     NotificationPrefs,
     PasskeyConfig,
     PasskeyLoginOptionsRequest,
@@ -42,6 +43,7 @@ from .schemas import (
     UserCreate,
     UserPrefs,
     UserPublic,
+    UserSearchResult,
 )
 from .service import accept_invite, bootstrap_admin, create_invite
 
@@ -540,6 +542,52 @@ async def upload_avatar(
     doc["avatar_url"] = url
     await couch.db.put_doc(settings.couchdb_db, doc)
     return {"avatar_url": url}
+
+
+@router.get("/me/inbox", response_model=list[NotificationItem])
+async def inbox(user: User = Depends(get_current_user)) -> list[NotificationItem]:
+    docs = await couch.db.find_docs(settings.couchdb_db, {"type": "notification", "user_id": user.id})
+    docs.sort(key=lambda d: d.get("created_at", ""), reverse=True)
+    return [
+        NotificationItem(
+            id=d["_id"], title=d["title"], body=d["body"], ntype=d.get("ntype", "info"),
+            data=d.get("data", {}), read=d.get("read", False), created_at=d["created_at"],
+        )
+        for d in docs
+    ]
+
+
+@router.post("/me/inbox/read-all")
+async def inbox_read_all(user: User = Depends(get_current_user)) -> dict:
+    docs = await couch.db.find_docs(settings.couchdb_db, {"type": "notification", "user_id": user.id, "read": False})
+    for d in docs:
+        d["read"] = True
+        await couch.db.put_doc(settings.couchdb_db, d)
+    return {"status": "read", "count": len(docs)}
+
+
+@router.post("/me/inbox/{notif_id}/read")
+async def inbox_read(notif_id: str, user: User = Depends(get_current_user)) -> dict:
+    doc = await couch.db.get_doc(settings.couchdb_db, notif_id)
+    if doc.get("user_id") != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found")
+    doc["read"] = True
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return {"status": "read", "id": notif_id}
+
+
+@router.get("/users/search", response_model=list[UserSearchResult])
+async def search_users(q: str = "", user: User = Depends(get_current_user)) -> list[UserSearchResult]:
+    if len(q) < 2:
+        return []
+    users = await couch.db.find_docs(settings.couchdb_db, {"type": "user"})
+    ql = q.lower()
+    matches = [u for u in users if ql in (u.get("email") or "").lower() or ql in (u.get("name") or "").lower()]
+    matches.sort(key=lambda u: u.get("email", ""))
+    return [
+        UserSearchResult(id=u["_id"].removeprefix("user:"), email=u["email"], name=u.get("name", ""))
+        for u in matches[:10]
+    ]
 
 
 @router.get("/me/notifications", response_model=NotificationPrefs)

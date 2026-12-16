@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
@@ -7,7 +8,9 @@ import '../expenses/expenses_page.dart';
 import '../home/home_page.dart';
 import '../ideas/ideas_page.dart';
 import '../reviews/reviews_page.dart';
+import '../notifications/notifications_page.dart';
 import '../settings/settings_page.dart';
+import '../trips/trip_invite_page.dart';
 import '../trips/trip_page.dart';
 
 class HomeShell extends StatefulWidget {
@@ -115,53 +118,166 @@ class _HomeShellState extends State<HomeShell> {
 
   static const _newTripValue = '__new__';
 
+  bool get _canCreateTrip {
+    final auth = context.read<AuthController>();
+    final api = auth.api;
+    if (api == null || auth.user == null) {
+      return false;
+    }
+    final role = (auth.user!['roles'] as Map?)?[api.instanceId]?.toString();
+    return role == 'admin' || role == 'trip_creator';
+  }
+
+  Future<int> _unreadCount() async {
+    final api = context.read<AuthController>().api;
+    if (api == null) {
+      return 0;
+    }
+    try {
+      final items = await api.get('/v1/auth/me/inbox') as List<dynamic>;
+      return items.where((e) => e['read'] != true).length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<void> _createTrip() async {
     final api = context.read<AuthController>().api;
     if (api == null) {
       return;
     }
     final titleController = TextEditingController();
+    final descController = TextEditingController();
+    DateTime? startDate;
+    DateTime? endDate;
+    XFile? image;
     final formKey = GlobalKey<FormState>();
-    final title = await showDialog<String>(
+    final created = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Neue Reise'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: titleController,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Titel', prefixIcon: Icon(Icons.luggage)),
-            validator: (v) => (v == null || v.trim().isEmpty) ? 'Titel fehlt' : null,
-            onFieldSubmitted: (_) {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(context).pop(titleController.text.trim());
-              }
-            },
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Neue Reise'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: titleController,
+                    autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Titel *', prefixIcon: Icon(Icons.luggage)),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Titel fehlt' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: descController,
+                    decoration: const InputDecoration(labelText: 'Beschreibung (optional)', prefixIcon: Icon(Icons.notes)),
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: context,
+                              initialDate: startDate ?? DateTime.now(),
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2100),
+                            );
+                            if (d != null) {
+                              setDialogState(() => startDate = d);
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today),
+                          label: Text(startDate == null ? 'Start' : '${startDate!.year}-${startDate!.month.toString().padLeft(2, '0')}-${startDate!.day.toString().padLeft(2, '0')}'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: context,
+                              initialDate: endDate ?? startDate ?? DateTime.now(),
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2100),
+                            );
+                            if (d != null) {
+                              setDialogState(() => endDate = d);
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today),
+                          label: Text(endDate == null ? 'Ende' : '${endDate!.year}-${endDate!.month.toString().padLeft(2, '0')}-${endDate!.day.toString().padLeft(2, '0')}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024);
+                      if (picked != null) {
+                        setDialogState(() => image = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.image),
+                    label: Text(image == null ? 'Bild/Icon (optional)' : image!.name),
+                  ),
+                ],
+              ),
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.of(context).pop(true);
+                }
+              },
+              child: const Text('Anlegen'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Abbrechen')),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(context).pop(titleController.text.trim());
-              }
-            },
-            child: const Text('Anlegen'),
-          ),
-        ],
       ),
     );
-    if (title == null || title.isEmpty || !mounted) {
+    if (created != true || !mounted) {
       return;
     }
+    final navigator = Navigator.of(context);
     try {
-      final trip = await api.post('/v1/trips', body: {'title': title}) as Map<String, dynamic>;
+      final trip = await api.post('/v1/trips', body: {
+        'title': titleController.text.trim(),
+        'description': descController.text.trim().isEmpty ? null : descController.text.trim(),
+        'start_date': startDate?.toIso8601String().substring(0, 10),
+        'end_date': endDate?.toIso8601String().substring(0, 10),
+      }) as Map<String, dynamic>;
+      if (image != null) {
+        try {
+          final bytes = await image!.readAsBytes();
+          await api.uploadFile(
+            '/v1/trips/${trip['id']}/image',
+            'file',
+            bytes,
+            image!.name,
+            image!.mimeType ?? 'image/jpeg',
+          );
+        } catch (_) {
+          // Bild ist optional
+        }
+      }
       await _loadTrips();
       if (mounted) {
         await _selectTrip(trip['id']?.toString());
         setState(() => _index = tabTrip);
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => TripInvitePage(tripId: trip['id'].toString(), tripTitle: trip['title']?.toString() ?? 'Reise'),
+          ),
+        );
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -207,17 +323,19 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               ),
-            const PopupMenuDivider(),
-            const PopupMenuItem<String>(
-              value: _newTripValue,
-              child: Row(
-                children: [
-                  Icon(Icons.add),
-                  SizedBox(width: 8),
-                  Text('Neue Reise'),
-                ],
+            if (_canCreateTrip) ...[
+              const PopupMenuDivider(),
+              const PopupMenuItem<String>(
+                value: _newTripValue,
+                child: Row(
+                  children: [
+                    Icon(Icons.add),
+                    SizedBox(width: 8),
+                    Text('Neue Reise'),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -228,6 +346,23 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
         actions: [
+          FutureBuilder<int>(
+            future: _unreadCount(),
+            builder: (context, snapshot) {
+              final unread = snapshot.data ?? 0;
+              return IconButton(
+                tooltip: 'Benachrichtigungen',
+                onPressed: () {
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsPage()));
+                },
+                icon: Badge(
+                  isLabelVisible: unread > 0,
+                  label: Text('$unread'),
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Einstellungen',
             onPressed: () {

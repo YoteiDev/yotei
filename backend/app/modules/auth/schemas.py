@@ -150,6 +150,22 @@ class EmailChangeConfirm(BaseModel):
     token: str
 
 
+class NotificationItem(BaseModel):
+    id: str
+    title: str
+    body: str
+    ntype: str = "info"
+    data: dict = {}
+    read: bool = False
+    created_at: str
+
+
+class UserSearchResult(BaseModel):
+    id: str
+    email: str
+    name: str
+
+
 class ServerConfig(BaseModel):
     mail_configured: bool
     oidc_enabled: bool
