@@ -145,6 +145,11 @@ async def delete_trip(
     user: User = Depends(get_current_user),
 ) -> None:
     service.ensure_writable(trip)
+    if trip.get("phase") != TripPhase.PLANNING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only trips in planning phase can be deleted",
+        )
     await couch.db.delete_doc(settings.couchdb_db, trip_id)
     await service.log_audit(trip["instance_id"], user.id, "trip.deleted", trip_id, {})
 
@@ -278,6 +283,24 @@ async def list_members(
             "payment_share": p.get("payment_share", 1.0), "email": email, "name": name,
         })
     return members
+
+
+@router.delete("/{trip_id}/invites/{invite_id}", status_code=204)
+async def revoke_trip_invite(
+    trip_id: str,
+    invite_id: str,
+    trip: dict = Depends(require_trip_editor),
+    user: User = Depends(get_current_user),
+) -> None:
+    role = await service.trip_role(user, trip)
+    if role != "owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the trip owner can revoke invites")
+    invites = await couch.db.find_docs(settings.couchdb_db, {"type": "invite", "_id": invite_id, "trip_id": trip_id})
+    if not invites:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found")
+    invite = invites[0]
+    invite["status"] = "revoked"
+    await couch.db.put_doc(settings.couchdb_db, invite)
 
 
 @router.get("/{trip_id}/participants", response_model=list[Participant])
