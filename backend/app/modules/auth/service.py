@@ -6,7 +6,8 @@ from fastapi import HTTPException, status
 
 from ...core import couch
 from ...core.config import settings
-from ...core.security import hash_password
+from ...core.security import hash_password, verify_password
+from ...core.totp import generate_secret, otpauth_url, verify_totp
 
 INVITE_TTL_HOURS = 72
 VALID_ROLES = {"admin", "trip_creator", "member", "guest"}
@@ -243,6 +244,59 @@ async def confirm_password_reset(token: str, password: str) -> dict:
     await couch.db.put_doc(settings.couchdb_db, user)
     await couch.db.delete_doc(settings.couchdb_db, reset["_id"])
     return user
+
+
+def user_totp_enabled(user_doc: dict) -> bool:
+    return bool(user_doc.get("totp_enabled") and user_doc.get("totp_secret"))
+
+
+async def setup_totp(user_id: str, email: str) -> dict:
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
+    if user_totp_enabled(doc):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="2FA is already enabled")
+    secret = generate_secret()
+    doc["totp_pending_secret"] = secret
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return {"secret": secret, "otpauth_url": otpauth_url(secret, email)}
+
+
+async def enable_totp(user_id: str, code: str) -> dict:
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
+    pending = doc.get("totp_pending_secret")
+    if not pending:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="2FA setup not initiated")
+    if not verify_totp(pending, code):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP code")
+    doc["totp_secret"] = pending
+    doc["totp_enabled"] = True
+    doc.pop("totp_pending_secret", None)
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return doc
+
+
+async def disable_totp(user_id: str, code: str | None, password: str | None) -> dict:
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
+    if not user_totp_enabled(doc):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="2FA is not enabled")
+    ok = (code and verify_totp(doc["totp_secret"], code)) or (
+        password and verify_password(password, doc.get("password_hash", ""))
+    )
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP code or password")
+    doc["totp_enabled"] = False
+    doc.pop("totp_secret", None)
+    doc.pop("totp_pending_secret", None)
+    await couch.db.put_doc(settings.couchdb_db, doc)
+    return doc
+
+
+async def verify_login_totp(user_doc: dict, otp_code: str | None) -> None:
+    if not user_totp_enabled(user_doc):
+        return
+    if not otp_code:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="otp_required")
+    if not verify_totp(user_doc["totp_secret"], otp_code):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid OTP code")
 
 
 async def upsert_oidc_user(instance_id: str, email: str, name: str) -> dict:

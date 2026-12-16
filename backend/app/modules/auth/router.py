@@ -25,6 +25,10 @@ from .schemas import (
     PasswordResetRequest,
     ProfileUpdate,
     TokenResponse,
+    TwoFaDisable,
+    TwoFaEnable,
+    TwoFaSetup,
+    TwoFaStatus,
     UserAdminPublic,
     UserAdminUpdate,
     UserCreate,
@@ -44,8 +48,33 @@ async def login(payload: LoginRequest) -> TokenResponse:
     user = matches[0]
     if user.get("status") != "active":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is not active")
+    await service.verify_login_totp(user, payload.otp_code)
     user_id = user["_id"].removeprefix("user:")
     return TokenResponse(access_token=create_access_token(user_id))
+
+
+@router.get("/me/2fa", response_model=TwoFaStatus)
+async def get_2fa_status(user: User = Depends(get_current_user)) -> TwoFaStatus:
+    doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user.id}")
+    return TwoFaStatus(enabled=service.user_totp_enabled(doc))
+
+
+@router.post("/me/2fa/setup", response_model=TwoFaSetup)
+async def setup_2fa(user: User = Depends(get_current_user)) -> TwoFaSetup:
+    result = await service.setup_totp(user.id, user.email)
+    return TwoFaSetup(secret=result["secret"], otpauth_url=result["otpauth_url"])
+
+
+@router.post("/me/2fa/enable", response_model=TwoFaStatus)
+async def enable_2fa(payload: TwoFaEnable, user: User = Depends(get_current_user)) -> TwoFaStatus:
+    await service.enable_totp(user.id, payload.code)
+    return TwoFaStatus(enabled=True)
+
+
+@router.post("/me/2fa/disable", response_model=TwoFaStatus)
+async def disable_2fa(payload: TwoFaDisable, user: User = Depends(get_current_user)) -> TwoFaStatus:
+    await service.disable_totp(user.id, payload.code, payload.password)
+    return TwoFaStatus(enabled=False)
 
 
 @router.get("/me", response_model=UserPublic)
@@ -59,6 +88,7 @@ async def me(user: User = Depends(get_current_user)) -> UserPublic:
         default_currency=user.default_currency,
         roles=user.roles,
         avatar_url=doc.get("avatar_url"),
+        totp_enabled=service.user_totp_enabled(doc),
     )
 
 

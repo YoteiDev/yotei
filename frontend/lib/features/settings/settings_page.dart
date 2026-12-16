@@ -21,6 +21,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _locale = 'de';
   Map<String, bool> _notifications = const {};
   bool _biometricEnabled = false;
+  bool _twoFaEnabled = false;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -44,6 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _nameController.text = me['name']?.toString() ?? '';
           _currency = me['default_currency']?.toString() ?? 'EUR';
           _biometricEnabled = _biometricEnabled && auth.biometricAvailable;
+          _twoFaEnabled = me['totp_enabled'] as bool? ?? false;
           _notifications = {
             'email': notifs['email'] as bool? ?? true,
             'push': notifs['push'] as bool? ?? true,
@@ -124,6 +126,104 @@ class _SettingsPageState extends State<SettingsPage> {
       final url = resp['avatar_url']?.toString();
       if (url != null) {
         await auth.setAvatarUrl(url);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
+  Future<void> _setupTwoFa() async {
+    final api = context.read<AuthController>().api!;
+    try {
+      final setup = await api.post('/v1/auth/me/2fa/setup') as Map<String, dynamic>;
+      if (!mounted) {
+        return;
+      }
+      final codeController = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('2FA einrichten'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Scanne die URL mit einer Authenticator-App oder gib das Secret manuell ein:'),
+                const SizedBox(height: 8),
+                SelectableText(
+                  setup['otpauth_url']?.toString() ?? '',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  'Secret: ${setup['secret']?.toString() ?? ''}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: codeController,
+                  decoration: const InputDecoration(labelText: 'Bestätigungscode', prefixIcon: Icon(Icons.pin)),
+                  keyboardType: TextInputType.number,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Aktivieren')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) {
+        return;
+      }
+      await api.post('/v1/auth/me/2fa/enable', body: {'code': codeController.text.trim()});
+      if (mounted) {
+        setState(() => _twoFaEnabled = true);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('2FA aktiviert')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.detail);
+      }
+    }
+  }
+
+  Future<void> _disableTwoFa() async {
+    final api = context.read<AuthController>().api!;
+    final codeController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('2FA deaktivieren'),
+        content: TextField(
+          controller: codeController,
+          decoration: const InputDecoration(
+            labelText: 'Aktueller OTP-Code (oder leer lassen und Passwort nutzen)',
+            prefixIcon: Icon(Icons.pin),
+          ),
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Deaktivieren')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    try {
+      final code = codeController.text.trim();
+      await api.post('/v1/auth/me/2fa/disable', body: {if (code.isNotEmpty) 'code': code});
+      if (mounted) {
+        setState(() => _twoFaEnabled = false);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('2FA deaktiviert')));
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -250,6 +350,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     padding: EdgeInsets.only(left: 16, bottom: 8),
                     child: Text('Auf diesem Gerät nicht verfügbar.'),
                   ),
+                ListTile(
+                  leading: const Icon(Icons.verified_user),
+                  title: const Text('Zwei-Faktor-Authentifizierung'),
+                  subtitle: Text(_twoFaEnabled ? 'Aktiv (TOTP/OTP)' : 'Nicht aktiviert'),
+                  trailing: _twoFaEnabled
+                      ? OutlinedButton(onPressed: _disableTwoFa, child: const Text('Deaktivieren'))
+                      : FilledButton.tonal(onPressed: _setupTwoFa, child: const Text('Einrichten')),
+                ),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: () => context.read<AuthController>().logout(),
