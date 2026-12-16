@@ -12,6 +12,7 @@ dependencies:
   http: ^1.2.0
   provider: ^6.1.2
   share_handler: ^0.0.7
+  share_plus: ^10.1.0
   flutter_secure_storage: ^9.2.2
   local_auth: ^2.3.0
   webview_flutter: ^4.10.0
