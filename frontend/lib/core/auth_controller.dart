@@ -39,7 +39,9 @@ class AuthController extends ChangeNotifier {
     biometricEnabled = await storage.biometricEnabled();
     if (user != null) {
       try {
-        biometricAvailable = await localAuth.isDeviceSupported();
+        final supported = await localAuth.isDeviceSupported();
+        final available = supported ? await localAuth.getAvailableBiometrics() : <BiometricType>[];
+        biometricAvailable = supported && available.isNotEmpty;
       } catch (_) {
         biometricAvailable = false;
       }
@@ -77,10 +79,15 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<bool> unlock() async {
-    final ok = await localAuth.authenticate(
-      localizedReason: 'Yotei entsperren',
-      options: const AuthenticationOptions(stickyAuth: true),
-    );
+    bool ok = false;
+    try {
+      ok = await localAuth.authenticate(
+        localizedReason: 'Yotei entsperren',
+        options: const AuthenticationOptions(stickyAuth: true, biometricOnly: false),
+      );
+    } catch (_) {
+      ok = false;
+    }
     if (ok) {
       locked = false;
       await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
@@ -89,10 +96,14 @@ class AuthController extends ChangeNotifier {
     return ok;
   }
 
-  Future<void> login(String serverUrl, String email, String password) async {
+  Future<void> login(String serverUrl, String email, String password, {String? otpCode}) async {
     final normalized = ApiClient.normalizeServerUrl(serverUrl);
     final client = ApiClient(serverUrl: normalized);
-    final resp = await client.post('/v1/auth/login', body: {'email': email, 'password': password});
+    final resp = await client.post('/v1/auth/login', body: {
+      'email': email,
+      'password': password,
+      if (otpCode != null && otpCode.isNotEmpty) 'otp_code': otpCode,
+    });
     await storage.setServerUrl(normalized);
     await storage.setToken(resp['access_token'] as String);
     api = ApiClient(serverUrl: normalized, token: resp['access_token'] as String);

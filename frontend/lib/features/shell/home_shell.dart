@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/api_client.dart';
 import '../../core/auth_controller.dart';
 import '../expenses/expenses_page.dart';
 import '../home/home_page.dart';
@@ -61,24 +62,110 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  static const _newTripValue = '__new__';
+
+  Future<void> _createTrip() async {
+    final api = context.read<AuthController>().api;
+    if (api == null) {
+      return;
+    }
+    final titleController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Neue Reise'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: titleController,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Titel', prefixIcon: Icon(Icons.luggage)),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'Titel fehlt' : null,
+            onFieldSubmitted: (_) {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(context).pop(titleController.text.trim());
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Abbrechen')),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(context).pop(titleController.text.trim());
+              }
+            },
+            child: const Text('Anlegen'),
+          ),
+        ],
+      ),
+    );
+    if (title == null || title.isEmpty || !mounted) {
+      return;
+    }
+    try {
+      final trip = await api.post('/v1/trips', body: {'title': title}) as Map<String, dynamic>;
+      await _loadTrips();
+      if (mounted) {
+        setState(() => _selectedTripId = trip['id']?.toString());
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
+    final selectedValid = _trips.any((t) => t['id'].toString() == _selectedTripId);
+    final selectedTitle = selectedValid
+        ? (_trips.firstWhere((t) => t['id'].toString() == _selectedTripId)['title']?.toString() ?? 'Reise')
+        : 'Reise wählen';
     return Scaffold(
       appBar: AppBar(
-        title: DropdownButton<String>(
-          value: _selectedTripId,
-          underline: const SizedBox.shrink(),
-          hint: const Text('Reise wählen'),
-          items: _trips
-              .map(
-                (t) => DropdownMenuItem<String>(
-                  value: t['id'].toString(),
-                  child: Text(t['title']?.toString() ?? t['id'].toString()),
+        title: PopupMenuButton<String>(
+          onSelected: (value) {
+            if (value == _newTripValue) {
+              _createTrip();
+            } else {
+              setState(() => _selectedTripId = value);
+            }
+          },
+          itemBuilder: (context) => [
+            for (final t in _trips)
+              PopupMenuItem<String>(
+                value: t['id'].toString(),
+                child: Row(
+                  children: [
+                    if (_selectedTripId == t['id'].toString()) const Icon(Icons.check, size: 18),
+                    if (_selectedTripId == t['id'].toString()) const SizedBox(width: 8),
+                    Expanded(child: Text(t['title']?.toString() ?? t['id'].toString())),
+                  ],
                 ),
-              )
-              .toList(),
-          onChanged: (value) => setState(() => _selectedTripId = value),
+              ),
+            const PopupMenuDivider(),
+            const PopupMenuItem<String>(
+              value: _newTripValue,
+              child: Row(
+                children: [
+                  Icon(Icons.add),
+                  SizedBox(width: 8),
+                  Text('Neue Reise'),
+                ],
+              ),
+            ),
+          ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text(selectedTitle, overflow: TextOverflow.ellipsis)),
+              const Icon(Icons.arrow_drop_down),
+            ],
+          ),
         ),
         actions: [
           IconButton(

@@ -12,14 +12,25 @@
       <div class="card card-md">
         <div class="card-body">
           <h2 class="h2 text-center mb-4">Yotei Admin</h2>
-          <form method="post" action="/admin/login">
+          <form method="post" action="/admin/login" autocomplete="on">
+            {% if error %}
+            <div class="alert alert-danger py-2">{{ error }}</div>
+            {% endif %}
             <div class="mb-3">
               <label class="form-label">E-Mail</label>
-              <input type="email" name="email" class="form-control" required autofocus>
+              <input type="email" name="email" class="form-control" required autofocus
+                     autocomplete="username" value="{{ email or '' }}">
             </div>
             <div class="mb-3">
               <label class="form-label">Passwort</label>
-              <input type="password" name="password" class="form-control" required>
+              <input type="password" name="password" class="form-control" required autocomplete="current-password">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Zwei-Faktor-Code (OTP)</label>
+              <input type="text" name="otp" class="form-control" inputmode="numeric" pattern="[0-9]*"
+                     maxlength="6" autocomplete="one-time-code" placeholder="000000"
+                     {% if not otp_required %}style="display:none"{% endif %}>
+              <div class="form-hint">Nur erforderlich, wenn 2FA für dein Konto aktiviert ist.</div>
             </div>
             <button type="submit" class="btn btn-primary w-100">Anmelden</button>
           </form>

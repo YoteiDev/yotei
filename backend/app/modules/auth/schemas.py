@@ -4,6 +4,25 @@ from pydantic import BaseModel, EmailStr
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    otp_code: str | None = None
+
+
+class TwoFaStatus(BaseModel):
+    enabled: bool
+
+
+class TwoFaSetup(BaseModel):
+    secret: str
+    otpauth_url: str
+
+
+class TwoFaEnable(BaseModel):
+    code: str
+
+
+class TwoFaDisable(BaseModel):
+    code: str | None = None
+    password: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -55,6 +74,7 @@ class UserPublic(BaseModel):
     default_currency: str = "EUR"
     roles: dict[str, str]
     avatar_url: str | None = None
+    totp_enabled: bool = False
 
 
 class UserCreate(BaseModel):
