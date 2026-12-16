@@ -43,6 +43,22 @@ class Trip(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     phase: TripPhase = TripPhase.PLANNING
+    image_url: str | None = None
+
+
+class TripInviteCreate(BaseModel):
+    email: str
+    role: ParticipantRole = ParticipantRole.VIEWER
+
+
+class TripInvitePublic(BaseModel):
+    id: str
+    email: str
+    trip_role: str
+    status: str
+    link: str
+    expires_at: str
+    created_at: str
 
 
 class PhaseChange(BaseModel):

@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     oidc_redirect_uri: str = "http://localhost:8000/v1/auth/oidc/callback"
     oidc_default_role: str = "member"
 
+    public_base_url: str = "http://localhost:8000"
+
     webauthn_rp_id: str = "localhost"
     webauthn_rp_name: str = "Yotei"
     webauthn_origins: str = "http://localhost:8000"
