@@ -16,6 +16,7 @@ class TripPage extends StatefulWidget {
 
 class _TripPageState extends State<TripPage> {
   Map<String, dynamic>? _overview;
+  Map<String, dynamic>? _expenseSummary;
   bool _loading = true;
   String? _error;
 
@@ -56,9 +57,16 @@ class _TripPageState extends State<TripPage> {
     });
     try {
       final data = await api.get('/v1/trips/$id/overview') as Map<String, dynamic>;
+      Map<String, dynamic>? summary;
+      try {
+        summary = await api.get('/v1/trips/$id/expenses/summary') as Map<String, dynamic>;
+      } catch (_) {
+        summary = null;
+      }
       if (mounted) {
         setState(() {
           _overview = data;
+          _expenseSummary = summary;
           _loading = false;
         });
       }
@@ -82,6 +90,65 @@ class _TripPageState extends State<TripPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
+    }
+  }
+
+  static String _fmt(int minor) => (minor / 100).toStringAsFixed(2);
+
+  Widget _card(BuildContext context, IconData icon, String title, String subtitle, {VoidCallback? onTap}) {
+    return Card(
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: onTap != null ? const Icon(Icons.chevron_right) : null,
+        onTap: onTap,
+      ),
+    );
+  }
+
+  List<Widget> _phaseCards(BuildContext context, String phase, Map<String, dynamic> counts) {
+    int c(String k) => (counts[k] as num?)?.toInt() ?? 0;
+    final totals = (_expenseSummary?['totals'] as Map?)?.cast<String, dynamic>() ?? {};
+    final budgetText = totals.isEmpty
+        ? 'Noch keine Ausgaben'
+        : totals.entries.map((e) => '${_fmt((e.value as num).toInt())} ${e.key}').join(' + ');
+
+    switch (phase) {
+      case 'planning':
+        return [
+          _card(context, Icons.event_note, 'Zeitplan', '${c('itinerary_item')} Termine/Einträge', onTap: () {}),
+          _card(context, Icons.account_balance_wallet, 'Budgetplanung', budgetText, onTap: () {}),
+          _card(context, Icons.place, 'Ortsliste', '${c('poi')} Orte', onTap: () {}),
+          _card(context, Icons.flight_takeoff, 'Flüge', '${c('flight')} Flüge', onTap: () {}),
+          _card(context, Icons.transfer_within_a_station, 'Transite', '${c('itinerary_item')} Transite/Stopps', onTap: () {}),
+          _card(context, Icons.dashboard, 'Planungsübersicht', 'Stays: ${c('stay')} · Ausgaben: ${c('expense')} · Bewertungen: ${c('rating')}', onTap: () {}),
+        ];
+      case 'pre_trip':
+        return [
+          _card(context, Icons.checklist, 'Packliste & Checkliste', 'Vor der Abreise abhaken', onTap: () {}),
+          _card(context, Icons.event, 'Anstehende Termine', '${c('itinerary_item')} Einträge', onTap: () {}),
+          _card(context, Icons.account_balance_wallet, 'Budget', budgetText, onTap: () {}),
+        ];
+      case 'during':
+        return [
+          _card(context, Icons.today, 'Heute', 'Tagesplan der Reise', onTap: () {}),
+          _card(context, Icons.receipt_long, 'Ausgaben unterwegs', budgetText, onTap: () {}),
+          _card(context, Icons.place, 'Orte in der Nähe', '${c('poi')} Orte', onTap: () {}),
+        ];
+      case 'pre_return':
+        return [
+          _card(context, Icons.receipt_long, 'Ausgaben finalisieren', budgetText, onTap: () {}),
+          _card(context, Icons.swap_horiz, 'Abrechnung / Schulden', 'Settlements prüfen', onTap: () {}),
+        ];
+      case 'history':
+        return [
+          _card(context, Icons.photo_album, 'Galerie & Rückblick', 'Fotos der Reise', onTap: () {}),
+          _card(context, Icons.star, 'Bewertungen', '${c('rating')} Bewertungen', onTap: () {}),
+          _card(context, Icons.receipt_long, 'Ausgaben gesamt', budgetText, onTap: () {}),
+        ];
+      default:
+        return [];
     }
   }
 
@@ -154,14 +221,9 @@ class _TripPageState extends State<TripPage> {
             ),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final e in counts.entries)
-                _countChip(context, e.key, e.value as int),
-            ],
-          ),
+          Text(_phaseLabels[phase] ?? phase, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ..._phaseCards(context, phase, counts),
           const SizedBox(height: 12),
           Card(
             child: ListTile(
@@ -178,21 +240,6 @@ class _TripPageState extends State<TripPage> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _countChip(BuildContext context, String label, int count) {
-    final icons = {
-      'poi': Icons.place,
-      'stay': Icons.hotel,
-      'flight': Icons.flight,
-      'itinerary_item': Icons.event,
-      'expense': Icons.receipt_long,
-      'rating': Icons.star,
-    };
-    return Chip(
-      avatar: Icon(icons[label] ?? Icons.label, size: 18),
-      label: Text('$label: $count'),
     );
   }
 }
