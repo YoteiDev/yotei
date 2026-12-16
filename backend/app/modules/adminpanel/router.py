@@ -42,6 +42,62 @@ async def status_json():
     return await status_service.public_status()
 
 
+@router.get("/invite/{token}", response_class=HTMLResponse)
+async def public_invite_page(request: Request, token: str):
+    from datetime import datetime, timezone
+
+    context = {
+        "valid": False, "error": None, "token": token,
+        "email": "", "trip_title": "", "trip_role": "", "expires_at": "",
+    }
+    invite = await auth_service.find_invite_by_token(token)
+    if invite and invite.get("status") in ("pending", "pending_approval"):
+        if datetime.fromisoformat(invite["expires_at"]) > datetime.now(timezone.utc):
+            context.update(
+                valid=True,
+                email=invite.get("email", ""),
+                trip_role=invite.get("trip_role") or "-",
+                expires_at=invite["expires_at"],
+            )
+            if invite.get("trip_id"):
+                try:
+                    trip = await couch.db.get_doc(settings.couchdb_db, invite["trip_id"])
+                    context["trip_title"] = trip.get("title", "")
+                except LookupError:
+                    pass
+    return templates.TemplateResponse(request, "invite.html", context)
+
+
+@router.post("/invite/{token}", response_class=HTMLResponse)
+async def public_invite_submit(
+    request: Request,
+    token: str,
+    name: str = Form(...),
+    password: str = Form(...),
+    default_currency: str = Form("EUR"),
+):
+    def render(error: str | None = None):
+        return templates.TemplateResponse(
+            request,
+            "invite.html",
+            {"valid": error is None, "error": error, "token": token,
+             "email": "", "trip_title": "", "trip_role": "", "expires_at": ""},
+        )
+
+    try:
+        await auth_service.accept_invite(token, name, password, default_currency)
+    except HTTPException as e:
+        return render(str(e.detail))
+    except Exception:
+        return render("Einladung annehmen fehlgeschlagen — bitte erneut versuchen.")
+    return redirect(f"/invite/{token}/success")
+
+
+@router.get("/invite/{token}/success", response_class=HTMLResponse)
+async def public_invite_success(request: Request, token: str):
+    return templates.TemplateResponse(request, "invite_success.html", {})
+
+
 @router.get("/admin/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     return templates.TemplateResponse(
