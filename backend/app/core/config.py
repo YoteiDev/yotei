@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     oidc_redirect_uri: str = "http://localhost:8000/v1/auth/oidc/callback"
     oidc_default_role: str = "member"
 
+    webauthn_rp_id: str = "localhost"
+    webauthn_rp_name: str = "Yotei"
+    webauthn_origins: str = "http://localhost:8000"
+
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

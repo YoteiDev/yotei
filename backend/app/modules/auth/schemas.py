@@ -25,6 +25,32 @@ class TwoFaDisable(BaseModel):
     password: str | None = None
 
 
+class PasskeyConfig(BaseModel):
+    rp_id: str
+    rp_name: str
+
+
+class PasskeyRegisterRequest(BaseModel):
+    challenge_id: str
+    credential: dict
+
+
+class PasskeyLoginOptionsRequest(BaseModel):
+    email: EmailStr
+
+
+class PasskeyLoginRequest(BaseModel):
+    email: EmailStr
+    challenge_id: str
+    credential: dict
+
+
+class PasskeyPublic(BaseModel):
+    id: str
+    created_at: str | None = None
+    sign_count: int = 0
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

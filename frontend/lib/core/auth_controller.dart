@@ -104,9 +104,14 @@ class AuthController extends ChangeNotifier {
       'password': password,
       if (otpCode != null && otpCode.isNotEmpty) 'otp_code': otpCode,
     });
+    await loginWithAccessToken(normalized, resp['access_token'] as String);
+  }
+
+  Future<void> loginWithAccessToken(String serverUrl, String accessToken) async {
+    final normalized = ApiClient.normalizeServerUrl(serverUrl);
     await storage.setServerUrl(normalized);
-    await storage.setToken(resp['access_token'] as String);
-    api = ApiClient(serverUrl: normalized, token: resp['access_token'] as String);
+    await storage.setToken(accessToken);
+    api = ApiClient(serverUrl: normalized, token: accessToken);
     user = await api!.get('/v1/auth/me');
     await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
     locked = false;
