@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/auth_controller.dart';
+import '../../core/passkey_helper.dart';
 import 'sso_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -19,6 +20,7 @@ class _LoginPageState extends State<LoginPage> {
   final _otpController = TextEditingController();
   bool _loading = false;
   bool _ssoLoading = false;
+  bool _passkeyLoading = false;
   bool _otpRequired = false;
   String? _error;
 
@@ -102,6 +104,45 @@ class _LoginPageState extends State<LoginPage> {
     } finally {
       if (mounted) {
         setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _passkeyLogin() async {
+    final server = ApiClient.normalizeServerUrl(_serverController.text);
+    if (server.isEmpty || server == 'https://') {
+      setState(() => _error = 'Bitte zuerst die Server-URL eingeben');
+      return;
+    }
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() => _error = 'Bitte zuerst die E-Mail eingeben');
+      return;
+    }
+    setState(() {
+      _passkeyLoading = true;
+      _error = null;
+    });
+    final auth = context.read<AuthController>();
+    try {
+      final client = ApiClient(serverUrl: server);
+      final options = await client.post('/v1/auth/passkey/login/options', body: {'email': email})
+          as Map<String, dynamic>;
+      final challengeId = options.remove('challenge_id')?.toString();
+      final credential = await PasskeyHelper().authenticate(options);
+      final resp = await client.post('/v1/auth/passkey/login', body: {
+        'email': email,
+        'challenge_id': challengeId,
+        'credential': credential,
+      });
+      await auth.loginWithAccessToken(server, resp['access_token'] as String);
+    } on ApiException catch (e) {
+      setState(() => _error = e.detail);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() => _passkeyLoading = false);
       }
     }
   }
@@ -209,6 +250,18 @@ class _LoginPageState extends State<LoginPage> {
                         )
                       : const Icon(Icons.verified_user),
                   label: const Text('Mit SSO anmelden'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: (_loading || _ssoLoading || _passkeyLoading) ? null : _passkeyLogin,
+                  icon: _passkeyLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.vpn_key),
+                  label: const Text('Mit Passkey anmelden'),
                 ),
               ],
             ),
