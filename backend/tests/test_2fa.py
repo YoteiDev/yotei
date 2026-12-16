@@ -160,3 +160,65 @@ def test_admin_login_wrong_password_shows_error(fake_db, monkeypatch):
     resp = client.post("/admin/login", data={"email": "admin@example.com", "password": "wrong-password"})
     assert resp.status_code == 200
     assert "falsch" in resp.text
+
+
+def test_server_config_public(fake_db):
+    resp = client.get("/v1/auth/server-config")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "mail_configured" in body and "oidc_enabled" in body
+
+
+def test_email_change_requires_smtp(fake_db, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "")
+    user_id = _make_user(fake_db)
+    headers = _headers(user_id)
+    resp = client.post(
+        "/v1/auth/me/email/change",
+        json={"new_email": "neu@example.com", "password": PASSWORD},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+    assert "SMTP" in resp.json()["detail"]
+
+
+def test_email_change_flow_with_smtp(fake_db, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "localhost")
+    sent = []
+    monkeypatch.setattr("app.core.mail.send_mail", lambda to, subject, body: sent.append((to, body)) or True)
+    user_id = _make_user(fake_db)
+    headers = _headers(user_id)
+
+    resp = client.post(
+        "/v1/auth/me/email/change",
+        json={"new_email": "neu@example.com", "password": "falsch"},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+
+    resp = client.post(
+        "/v1/auth/me/email/change",
+        json={"new_email": "neu@example.com", "password": PASSWORD},
+        headers=headers,
+    )
+    assert resp.status_code == 200 and resp.json()["status"] == "confirmation_sent"
+    assert sent and sent[0][0] == "neu@example.com"
+    token = sent[0][1].split("token=")[1].split(" ")[0]
+
+    resp = client.post("/v1/auth/email/confirm", json={"token": "falsch"})
+    assert resp.status_code == 400
+    resp = client.post("/v1/auth/email/confirm", json={"token": token})
+    assert resp.status_code == 200 and resp.json()["email"] == "neu@example.com"
+    assert fake_db.docs[f"user:{user_id}"]["email"] == "neu@example.com"
+    assert client.post("/v1/auth/email/confirm", json={"token": token}).status_code == 400
+
+
+def test_prefs_home_tab_and_theme(fake_db):
+    user_id = _make_user(fake_db)
+    headers = _headers(user_id)
+    resp = client.put("/v1/auth/me/prefs", json={"home_tab": "expenses", "theme": "light"}, headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["home_tab"] == "expenses" and body["theme"] == "light"
+    resp = client.get("/v1/auth/me/prefs", headers=headers)
+    assert resp.json()["home_tab"] == "expenses" and resp.json()["theme"] == "light"
