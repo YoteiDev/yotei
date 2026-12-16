@@ -28,7 +28,10 @@ def utcnow() -> str:
 
 
 def rp_origins() -> list[str]:
-    return [o.strip() for o in settings.webauthn_origins.split(",") if o.strip()]
+    origins = [o.strip() for o in settings.webauthn_origins.split(",") if o.strip()]
+    if not origins and settings.public_base_url:
+        origins = [settings.public_base_url.rstrip("/")]
+    return origins
 
 
 async def _store_challenge(purpose: str, challenge: bytes, user_id: str | None = None, email: str | None = None) -> str:
