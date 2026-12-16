@@ -109,3 +109,42 @@ def test_trip_image_upload(fake_db, monkeypatch, tmp_path):
     assert resp.json()["image_url"]
     trip_doc = fake_db.docs[trip["id"]]
     assert trip_doc["image_url"] == resp.json()["image_url"]
+
+
+def test_public_invite_page_and_accept(fake_db, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "")
+    trip = _setup(fake_db)
+    created = client.post(
+        f"/v1/trips/{trip['id']}/invites",
+        json={"email": "neu@example.com", "role": "editor"},
+        headers=_headers("owner1"),
+    ).json()
+    token = created["link"].split("/invite/")[1]
+
+    page = client.get(f"/invite/{token}")
+    assert page.status_code == 200
+    assert "neu@example.com" in page.text and "Japan" in page.text
+
+    bad = client.get("/invite/ungueltig")
+    assert bad.status_code == 200 and "ungültig" in bad.text
+
+    resp = client.post(
+        f"/invite/{token}",
+        data={"name": "Neu", "password": "supersecret1", "default_currency": "EUR"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    login = client.post("/v1/auth/login", json={"email": "neu@example.com", "password": "supersecret1"})
+    assert login.status_code == 200
+    # second accept fails
+    resp = client.post(f"/invite/{token}", data={"name": "Neu2", "password": "supersecret1"})
+    assert resp.status_code == 200 and "ungültig" in resp.text or "bereits" in resp.text
+
+
+def test_status_includes_setup_progress(fake_db, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "")
+    resp = client.get("/v1/status")
+    assert resp.status_code == 200
+    prog = resp.json()["setup_progress"]
+    assert prog["total"] == 6 and 0 <= prog["percent"] <= 100
+    assert any(s["key"] == "trip" and s["done"] is False for s in prog["steps"])
