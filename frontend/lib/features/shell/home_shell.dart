@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
@@ -27,6 +28,7 @@ class _HomeShellState extends State<HomeShell> {
   int _index = tabHome;
   List<dynamic> _trips = [];
   String? _selectedTripId;
+  String? _versionWarning;
 
   static const _tabs = [
     (Icons.home, 'Home', HomePage.new),
@@ -41,6 +43,44 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     _loadTrips();
     _applyStartView();
+    _checkVersionCompatibility();
+  }
+
+  static ({int major, int minor, int patch})? _coreVersion(String v) {
+    final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)').firstMatch(v.trim());
+    if (m == null) return null;
+    return (major: int.parse(m.group(1)!), minor: int.parse(m.group(2)!), patch: int.parse(m.group(3)!));
+  }
+
+  static int _cmpCore(({int major, int minor, int patch}) a, ({int major, int minor, int patch}) b) {
+    if (a.major != b.major) return a.major - b.major;
+    if (a.minor != b.minor) return a.minor - b.minor;
+    return a.patch - b.patch;
+  }
+
+  Future<void> _checkVersionCompatibility() async {
+    final api = context.read<AuthController>().api;
+    if (api == null) {
+      return;
+    }
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final status = await api.get('/v1/status') as Map<String, dynamic>;
+      final app = _coreVersion(info.version);
+      final backend = _coreVersion(status['version']?.toString() ?? '');
+      final minApp = _coreVersion(status['min_app_version']?.toString() ?? '');
+      String? warn;
+      if (app != null && backend != null && app.major != backend.major) {
+        warn = 'App (${info.version}) und Backend (${status['version']}) haben unterschiedliche Hauptversionen — bitte aktualisieren.';
+      } else if (app != null && minApp != null && _cmpCore(app, minApp) < 0) {
+        warn = 'Diese App (${info.version}) ist älter als die benötigte Version ${status['min_app_version']} — bitte App aktualisieren.';
+      }
+      if (warn != null && mounted) {
+        setState(() => _versionWarning = warn);
+      }
+    } catch (_) {
+      // Versionsprüfung fehlgeschlagen -> keine Warnung anzeigen
+    }
   }
 
   Future<void> _loadTrips() async {
@@ -378,14 +418,32 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _index,
+      body: Column(
         children: [
-          const HomePage(),
-          TripPage(trip: _selectedTrip, onDeleted: _loadTrips),
-          const ExpensesPage(),
-          const IdeasPage(),
-          const ReviewsPage(),
+          if (_versionWarning != null)
+            MaterialBanner(
+              backgroundColor: Theme.of(context).colorScheme.errorContainer,
+              leading: Icon(Icons.warning_amber, color: Theme.of(context).colorScheme.error),
+              content: Text(_versionWarning!),
+              actions: [
+                TextButton(
+                  onPressed: () => setState(() => _versionWarning = null),
+                  child: const Text('Ausblenden'),
+                ),
+              ],
+            ),
+          Expanded(
+            child: IndexedStack(
+              index: _index,
+              children: [
+                const HomePage(),
+                TripPage(trip: _selectedTrip, onDeleted: _loadTrips),
+                const ExpensesPage(),
+                const IdeasPage(),
+                const ReviewsPage(),
+              ],
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: NavigationBar(

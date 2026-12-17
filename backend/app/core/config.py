@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://localhost:8000"
 
+    min_app_version: str = "0.2.0"  # App-Versionen darunter werden als inkompatibel gewarnt
+
     webauthn_rp_id: str = "localhost"
     webauthn_rp_name: str = "Yotei"
     webauthn_origins: str = ""  # leer = automatisch aus public_base_url
