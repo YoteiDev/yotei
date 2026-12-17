@@ -148,6 +148,16 @@ def test_status_includes_setup_progress(fake_db, monkeypatch):
     prog = resp.json()["setup_progress"]
     assert prog["total"] == 6 and 0 <= prog["percent"] <= 100
     assert any(s["key"] == "trip" and s["done"] is False for s in prog["steps"])
+
+
+def test_status_includes_version_compat(fake_db, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(settings, "min_app_version", "0.2.0")
+    resp = client.get("/v1/status")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["version"] and body["version"] != "0.1.0-alpha"
+    assert body["min_app_version"] == "0.2.0"
 def test_delete_trip_only_in_planning(fake_db):
     trip = _setup(fake_db)
     h = _headers("owner1")
