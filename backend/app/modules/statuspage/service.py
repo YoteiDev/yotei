@@ -1,10 +1,19 @@
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as pkg_version
 
 from ...core import couch, plugins
 from ...core.config import settings
 from ...core.mail import mail_configured
 
 STARTED_AT = datetime.now(timezone.utc)
+
+
+def backend_version() -> str:
+    try:
+        return pkg_version("yotei-backend")
+    except PackageNotFoundError:
+        return "0.0.0-unknown"
 
 
 async def public_status() -> dict:
@@ -45,7 +54,8 @@ async def public_status() -> dict:
         "service": settings.app_name,
         "setup_progress": progress,
         "status": "ok" if couchdb_ok else "degraded",
-        "version": "0.1.0-alpha",
+        "version": backend_version(),
+        "min_app_version": settings.min_app_version,
         "time": datetime.now(timezone.utc).isoformat(),
         "uptime_seconds": int((datetime.now(timezone.utc) - STARTED_AT).total_seconds()),
         "components": {

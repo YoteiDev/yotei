@@ -1,6 +1,6 @@
 [project]
 name = "yotei-backend"
-version = "0.1.0"
+version = "0.2.0-dev.5"
 description = "Yotei - Vacation planning and management app (backend)"
 requires-python = ">=3.11"
 dependencies = [
