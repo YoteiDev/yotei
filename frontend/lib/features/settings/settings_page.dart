@@ -76,6 +76,13 @@ class _SettingsPageState extends State<SettingsPage> {
           _loading = false;
         });
       }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
     }
   }
 
