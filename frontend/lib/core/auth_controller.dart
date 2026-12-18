@@ -116,7 +116,11 @@ class AuthController extends ChangeNotifier {
       'password': password,
       if (otpCode != null && otpCode.isNotEmpty) 'otp_code': otpCode,
     });
-    await loginWithAccessToken(normalized, resp['access_token'] as String);
+    final token = resp['access_token']?.toString();
+    if (token == null || token.isEmpty) {
+      throw ApiException(500, 'Login-Antwort ohne access_token');
+    }
+    await loginWithAccessToken(normalized, token);
   }
 
   Future<void> loginWithAccessToken(String serverUrl, String accessToken) async {
@@ -133,8 +137,12 @@ class AuthController extends ChangeNotifier {
   Future<void> loginWithOidcCode(String code) async {
     final client = api!;
     final resp = await client.get('/v1/auth/oidc/callback', query: {'code': code});
-    await storage.setToken(resp['access_token'] as String);
-    client.token = resp['access_token'] as String;
+    final token = resp['access_token']?.toString();
+    if (token == null || token.isEmpty) {
+      throw ApiException(500, 'SSO-Antwort ohne access_token');
+    }
+    await storage.setToken(token);
+    client.token = token;
     user = await client.get('/v1/auth/me');
     await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
     locked = false;

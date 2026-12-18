@@ -203,7 +203,7 @@ class _LoginPageState extends State<LoginPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.flight_takeoff, size: 64, color: Theme.of(context).colorScheme.primary),
+                Image.asset('assets/yotei-icon.png', width: 72, height: 72),
                 const SizedBox(height: 8),
                 Text(
                   'Yotei',
