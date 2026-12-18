@@ -21,6 +21,19 @@ Ein CI-Check (`branch-name.yml`) erzwingt das Schema bei Pull Requests.
 - Ein PR pro FunctionBlock; Draft bis ready for review
 - Committer ist der jeweilige Autor-Account
 - CI muss grün sein: Backend (ruff + pytest), Docker-Build, Flutter (analyze + test), Branch-Name
+- PR-Template (`.github/PULL_REQUEST_TEMPLATE.md`) vollständig ausfüllen
+
+## Repo-Standards
+
+- **Sprache:** UI-Texte konsequent Deutsch
+- **Löschen:** nur mit Bestätigungs-Dialog; Ideen bleiben im Ideenspeicher, POIs anderer Reisen bleiben erhalten
+- **Accessibility:** Checkliste in [docs/accessibility.md](docs/accessibility.md) beachten (Labels, Kontrast, Touch-Ziele, Screenreader)
+- **Backend:** ruff (line-length 120) + pytest müssen grün sein; keine neuen Dependencies ohne Absprache; API-Pfade enthalten nicht „register"
+- **Tags:** `v0.2.0-dev.N` (annotated) auf `main` nach Merge; signierte APK landet automatisch am GitHub-Release
+
+## Issues
+
+- Bugs und Features über die Issue-Templates in `.github/ISSUE_TEMPLATE/` melden
 
 ## Lokale Entwicklung
 
@@ -28,4 +41,3 @@ Ein CI-Check (`branch-name.yml`) erzwingt das Schema bei Pull Requests.
 docker compose up --build          # API auf :8000, CouchDB nur intern
 cd backend && pip install -e ".[dev]" && pytest
 ```
-CI retrigger via docs touch
