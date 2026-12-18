@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .core import couch
@@ -35,6 +36,12 @@ app = FastAPI(title=settings.app_name, lifespan=lifespan)
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> RedirectResponse:
+    # Base-URL im Browser -> Admin-Login (statt 404/JSON-Fehler)
+    return RedirectResponse("/admin/login", status_code=303)
 
 
 app.include_router(appointments_router)

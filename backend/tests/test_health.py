@@ -8,3 +8,28 @@ def test_health():
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
+
+
+def test_root_redirects_to_admin_login():
+    client = TestClient(app)
+    resp = client.get("/", follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/admin/login"
+
+
+def test_oidc_login_html_redirect_for_browsers(fake_db, monkeypatch):
+    from app.modules.auth import oidc as oidc_module
+
+    async def fake_authorize_url():
+        return "https://idp.example.com/authorize?client_id=yotei"
+
+    monkeypatch.setattr(oidc_module, "authorize_url", fake_authorize_url)
+    client = TestClient(app)
+    resp = client.get("/v1/auth/oidc/login", headers={"accept": "text/html"})
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "window.location.replace" in resp.text
+    assert "idp.example.com" in resp.text
+    api = client.get("/v1/auth/oidc/login", headers={"accept": "*/*"}, follow_redirects=False)
+    assert api.status_code in (302, 307)
+    assert api.headers["location"].startswith("https://idp.example.com/")

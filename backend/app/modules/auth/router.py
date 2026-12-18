@@ -2,7 +2,7 @@ import hmac
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ...core import couch
 from ...core.auth import User, extract_token, get_current_user, load_roles, revoke_token
@@ -473,10 +473,23 @@ async def password_reset_confirm(payload: PasswordResetConfirm) -> dict:
 
 
 @router.get("/oidc/login")
-async def oidc_login():
+async def oidc_login(request: Request):
     from .oidc import authorize_url
 
-    return RedirectResponse(await authorize_url())
+    url = await authorize_url()
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept:
+        # Browser/WebView: HTTP-302 auf externe IdP-Seite schlägt im WebView mit
+        # ERR_CACHE_MISS fehl — stattdessen HTML-Seite mit JS-Weiterleitung.
+        return HTMLResponse(
+            "<!doctype html><html><head>"
+            f'<meta http-equiv="refresh" content="0; url={url}">'
+            "</head><body>"
+            f'<script>window.location.replace("{url}");</script>'
+            f'<p>Weiterleitung zum Login… <a href="{url}">manuell öffnen</a></p>'
+            "</body></html>"
+        )
+    return RedirectResponse(url)
 
 
 @router.get("/oidc/callback")
