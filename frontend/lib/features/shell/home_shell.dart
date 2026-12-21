@@ -335,6 +335,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
+    final api = auth.api;
     final selectedTitle = _selectedTrip != null
         ? (_selectedTrip!['title']?.toString() ?? 'Reise')
         : 'Reise wählen';
@@ -428,6 +429,26 @@ class _HomeShellState extends State<HomeShell> {
                   child: const Text('Ausblenden'),
                 ),
               ],
+            ),
+          if (api != null)
+            ValueListenableBuilder<bool>(
+              valueListenable: api.offline,
+              builder: (context, offline, _) {
+                if (!offline) {
+                  return const SizedBox.shrink();
+                }
+                return MaterialBanner(
+                  backgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
+                  leading: Icon(Icons.cloud_off, color: Theme.of(context).colorScheme.tertiary),
+                  content: const Text('Offline — Daten werden lokal zwischengespeichert und bei Verbindung synchronisiert.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => api.syncOutbox(),
+                      child: const Text('Jetzt synchronisieren'),
+                    ),
+                  ],
+                );
+              },
             ),
           Expanded(
             // Lazy: nur der aktive Tab wird gebaut (vermeidet z. B. Karten-Tile-Downloads beim Start)

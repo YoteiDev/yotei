@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -30,6 +32,7 @@ class AuthController extends ChangeNotifier {
     final token = await storage.token();
     if (server != null && server.isNotEmpty && token != null) {
       api = ApiClient(serverUrl: server, token: token);
+      unawaited(api!.syncOutbox());
       try {
         user = await api!.get('/v1/auth/me');
         final avatar = await storage.avatarUrl();
@@ -128,6 +131,7 @@ class AuthController extends ChangeNotifier {
     await storage.setServerUrl(normalized);
     await storage.setToken(accessToken);
     api = ApiClient(serverUrl: normalized, token: accessToken);
+    unawaited(api!.syncOutbox());
     user = await api!.get('/v1/auth/me');
     await storage.setUnlockedAt(DateTime.now().millisecondsSinceEpoch);
     locked = false;

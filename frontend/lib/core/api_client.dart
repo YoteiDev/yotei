@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
+import 'local_store.dart';
 
 class ApiException implements Exception {
   ApiException(this.statusCode, this.detail);
@@ -13,12 +16,17 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  ApiClient({required String serverUrl, this.token, this.instanceId = 'default'})
-      : serverUrl = normalizeServerUrl(serverUrl);
+  ApiClient({required String serverUrl, this.token, this.instanceId = 'default', LocalStore? store})
+      : serverUrl = normalizeServerUrl(serverUrl),
+        store = store ?? LocalStore();
 
   String serverUrl;
   String? token;
   String instanceId;
+  final LocalStore store;
+
+  /// true, sobald ein Request an der Netzwerkverbindung scheitert (Offline-Modus)
+  final ValueNotifier<bool> offline = ValueNotifier(false);
 
   static String normalizeServerUrl(String url) {
     var u = url.trim();
@@ -51,11 +59,56 @@ class ApiClient {
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
   Future<dynamic> _send(String method, String path, {Object? body, Map<String, String>? query}) async {
-    final request = http.Request(method, _uri(path, query))
+    final uri = _uri(path, query);
+    try {
+      final result = await _sendNetwork(method, uri, body);
+      offline.value = false;
+      if (method == 'GET') {
+        await store.putCache(uri.toString(), result);
+      }
+      return result;
+    } on http.ClientException {
+      // Netzwerk weg -> Offline-Modus
+      offline.value = true;
+      if (method == 'GET') {
+        final cached = await store.getCache(uri.toString());
+        if (cached != null) {
+          return cached;
+        }
+      } else {
+        // Schreibzugriff in die Outbox legen, später synchronisieren
+        await store.enqueue(method, uri.toString(), body);
+        throw ApiException(0, 'Offline — die Änderung wird bei Verbindung automatisch synchronisiert');
+      }
+      rethrow;
+    }
+  }
+
+  Future<dynamic> _sendNetwork(String method, Uri uri, Object? body) async {
+    final request = http.Request(method, uri)
       ..headers.addAll(_headers)
       ..body = body is String ? body : jsonEncode(body ?? {});
     final resp = await http.Response.fromStream(await request.send());
     return _handle(resp);
+  }
+
+  /// Outbox abarbeiten (nach Login / bei wiederhergestellter Verbindung)
+  Future<int> syncOutbox() async {
+    var synced = 0;
+    for (final item in await store.outboxItems()) {
+      try {
+        final body = item['body'] as String?;
+        await _sendNetwork(item['method'] as String, Uri.parse(item['path'] as String), body);
+        await store.dequeue(item['id'] as int);
+        synced++;
+      } catch (_) {
+        break; // bleibt in der Outbox, Versuch beim nächsten Sync
+      }
+    }
+    if (synced > 0) {
+      offline.value = false;
+    }
+    return synced;
   }
 
   Future<dynamic> uploadFile(
