@@ -191,3 +191,30 @@ def test_itinerary_item_end_date_roundtrip(fake_db, monkeypatch, tmp_path):
     assert r.status_code == 201 and r.json()["end_date"] == "2026-07-03"
     items = client.get(f"/v1/trips/{trip['id']}/itinerary", headers=h).json()
     assert items[0]["end_date"] == "2026-07-03"
+
+
+def test_itinerary_ref_id_with_prefix(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    poi = _poi(headers, trip)
+    resp = client.post(
+        f"/v1/trips/{trip['id']}/itinerary",
+        json={"date": "2026-07-02", "title": "Colosseum", "ref_type": "poi", "ref_id": poi["id"]},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["ref_id"] == poi["id"].split(":", 1)[1]
+
+
+def test_poi_from_idea_minimal_payload(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    fake_db.docs["idea:i1"] = {
+        "_id": "idea:i1", "type": "idea", "instance_id": "default",
+        "title": "Eiffelturm", "url": "https://example.com/eiffel",
+    }
+    resp = client.post("/v1/pois/from-idea/idea:i1", json={"trip_ids": [trip["id"]]}, headers=headers)
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["name"] == "Eiffelturm"
+    assert body["country"] == "Unbekannt"
+    idea = fake_db.docs["idea:i1"]
+    assert idea["status"] == "assigned" and idea["poi_id"] == body["id"]

@@ -33,6 +33,22 @@ class PoiCreate(BaseModel):
     details: dict = {}
 
 
+class PoiCreateFromIdea(BaseModel):
+    # Beim Anlegen aus einer Idee werden name/link aus der Idee übernommen
+    name: str | None = None
+    category: PoiCategory = PoiCategory.PLACE
+    country: str | None = None
+    city: str | None = None
+    address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    link: str | None = None
+    parent_id: str | None = None
+    trip_ids: list[str] = []
+    group_labels: list[str] = []
+    details: dict = {}
+
+
 class PoiUpdate(BaseModel):
     name: str | None = None
     category: PoiCategory | None = None
