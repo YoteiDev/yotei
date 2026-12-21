@@ -38,9 +38,12 @@ class Settings(BaseSettings):
     webauthn_rp_id: str = "localhost"
     webauthn_rp_name: str = "Yotei"
     webauthn_origins: str = ""  # leer = automatisch aus public_base_url
-    # kommaseparierte SHA-256-Fingerprints der Android-Signing-Keys (assetlinks.json)
+    # kommaseparierte SHA-256-Fingerprints der Android-Signing-Keys (assetlinks.json);
+    # Default = Release-Key des offiziellen Yotei-Clients, via Env überschreibbar für eigene Builds
     android_package_name: str = "app.yotei"
-    android_sha256_fingerprints: str = ""
+    android_sha256_fingerprints: str = (
+        "35:03:3D:3A:D4:98:AF:FC:79:6C:90:AC:15:4C:23:C0:90:0B:2B:0B:28:46:5C:D0:D6:EA:FA:8F:8F:D5:AE:12"
+    )
 
     smtp_host: str = ""
     smtp_port: int = 587
