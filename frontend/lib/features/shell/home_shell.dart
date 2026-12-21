@@ -41,9 +41,8 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    _loadTrips();
-    _applyStartView();
-    _checkVersionCompatibility();
+    // parallel laden, damit der Start nicht auf einzelne Requests wartet
+    Future.wait([_loadTrips(), _applyStartView(), _checkVersionCompatibility()]);
   }
 
   static ({int major, int minor, int patch})? _coreVersion(String v) {
@@ -92,13 +91,11 @@ class _HomeShellState extends State<HomeShell> {
       final trips = await api.get('/v1/trips') as List<dynamic>;
       String? selected = _selectedTripId;
       if (selected == null || !trips.any((t) => t['id'] == selected)) {
-        try {
-          final active = await api.get('/v1/trips/active');
-          selected = active is Map ? active['id']?.toString() : null;
-        } catch (_) {
-          selected = null;
-        }
-        selected ??= trips.isNotEmpty ? trips.first['id'].toString() : null;
+        final results = await Future.wait([
+          api.get('/v1/trips/active').then((a) => a is Map ? a['id']?.toString() : null).catchError((_) => null),
+          Future<String?>.value(trips.isNotEmpty ? trips.first['id'].toString() : null),
+        ]);
+        selected = results.whereType<String>().firstOrNull;
       }
       if (mounted) {
         setState(() {
@@ -433,16 +430,8 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
           Expanded(
-            child: IndexedStack(
-              index: _index,
-              children: [
-                const HomePage(),
-                TripPage(trip: _selectedTrip, onDeleted: _loadTrips),
-                const ExpensesPage(),
-                const IdeasPage(),
-                const ReviewsPage(),
-              ],
-            ),
+            // Lazy: nur der aktive Tab wird gebaut (vermeidet z. B. Karten-Tile-Downloads beim Start)
+            child: _index == tabTrip ? TripPage(trip: _selectedTrip, onDeleted: _loadTrips) : _tabs[_index].$3!(),
           ),
         ],
       ),

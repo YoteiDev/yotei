@@ -70,20 +70,26 @@ class _HomePageState extends State<HomePage> {
     }
     final trip = card['trip'] as Map<String, dynamic>;
     return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ListTile(
-        leading: const Icon(Icons.luggage),
-        title: Text(trip['title']?.toString() ?? 'Reise'),
+        leading: const CircleAvatar(child: Icon(Icons.luggage)),
+        title: Text(trip['title']?.toString() ?? 'Reise', style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text('$_dates(trip) · Rolle: ${card['role'] ?? '-'}'),
       ),
     );
   }
 
-  Widget _section(String title, List<Widget> children) {
+  Widget _section(String title, List<Widget> children, {bool always = false}) {
+    if (!always && children.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ),
         ...children,
         const SizedBox(height: 20),
       ],
@@ -127,6 +133,7 @@ class _HomePageState extends State<HomePage> {
                 : [
                     for (final d in debts)
                       Card(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Column(
@@ -152,8 +159,9 @@ class _HomePageState extends State<HomePage> {
                 : [
                     for (final h in history)
                       Card(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         child: ListTile(
-                          leading: const Icon(Icons.photo_library),
+                          leading: const CircleAvatar(child: Icon(Icons.photo_library)),
                           title: Text((h['trip'] as Map)['title']?.toString() ?? 'Reise'),
                           subtitle: Text(
                             '${_dates((h['trip'] as Map).cast<String, dynamic>())} · ${h['media_count']} Medien · ${h['rating_count']} Bewertungen',
@@ -166,36 +174,42 @@ class _HomePageState extends State<HomePage> {
             'Statistik',
             [
               Card(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Text('Reisen: ${stats['trips_total']} (aktiv: ${stats['trips_active']}, abgeschlossen: ${stats['trips_completed']})'),
-                      Text('Ausgaben gesamt: ${_fmt((stats['spent_default_currency'] as num? ?? 0).toInt())} ${stats['default_currency'] ?? ''}'),
+                      Chip(label: Text('Reisen: ${stats['trips_total']} (aktiv: ${stats['trips_active']})')),
+                      Chip(label: Text('Ausgaben: ${_fmt((stats['spent_default_currency'] as num? ?? 0).toInt())} ${stats['default_currency'] ?? ''}')),
                       for (final e in spentPerCurrency.entries)
                         if (e.key != stats['default_currency'])
-                          Text('davon ${e.key}: ${_fmt((e.value as num).toInt())}'),
-                      Text('POIs: ${stats['pois_visited']} besucht von ${stats['pois_total']}'),
-                      Text('Medien: ${stats['media_count']} · Rezensionen: ${stats['ratings_count']}'),
+                          Chip(label: Text('davon ${e.key}: ${_fmt((e.value as num).toInt())}')),
+                      Chip(label: Text('POIs: ${stats['pois_visited']}/${stats['pois_total']}')),
+                      Chip(label: Text('Medien: ${stats['media_count']}')),
+                      Chip(label: Text('Rezensionen: ${stats['ratings_count']}')),
                     ],
                   ),
                 ),
               ),
             ],
+            always: true,
           ),
           _section(
             'Einstellungen',
             [
               Card(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: ListTile(
-                  leading: const Icon(Icons.settings),
+                  leading: const CircleAvatar(child: Icon(Icons.settings)),
                   title: const Text('Einstellungen öffnen'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
                 ),
               ),
             ],
+            always: true,
           ),
         ],
       ),
