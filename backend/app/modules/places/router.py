@@ -15,6 +15,7 @@ from .schemas import (
     ItineraryItemUpdate,
     Poi,
     PoiCreate,
+    PoiCreateFromIdea,
     PoiUpdate,
     Stay,
     StayCreate,
@@ -88,7 +89,7 @@ async def list_pois(
 @router.post("/pois/from-idea/{idea_id}", response_model=Poi, status_code=201)
 async def create_poi_from_idea(
     idea_id: str,
-    payload: PoiCreate,
+    payload: PoiCreateFromIdea,
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
 ) -> Poi:
@@ -97,8 +98,10 @@ async def create_poi_from_idea(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Idea not found")
     idea = ideas[0]
     payload.link = payload.link or idea.get("url")
-    payload.name = payload.name or idea.get("title") or idea["url"]
-    created = await create_poi(payload, instance_id, user)
+    payload.name = payload.name or idea.get("title") or idea.get("url") or "Idee"
+    payload.country = payload.country or "Unbekannt"
+    payload.city = payload.city or ""
+    created = await create_poi(PoiCreate(**payload.model_dump()), instance_id, user)
     idea["status"] = "assigned"
     idea["poi_id"] = created.id
     await couch.db.put_doc(settings.couchdb_db, idea)
@@ -276,7 +279,10 @@ async def create_itinerary_item(
     trip = await service.require_trip_editor(trip_id, user, instance_id)
     trips_service.ensure_writable(trip)
     if payload.ref_type and payload.ref_id:
-        await service.resolve_ref(f"{payload.ref_type}:{payload.ref_id}", instance_id)
+        # ref_id darf mit oder ohne Präfix ("poi:...") kommen
+        ref_id = payload.ref_id.removeprefix(f"{payload.ref_type}:")
+        await service.resolve_ref(f"{payload.ref_type}:{ref_id}", instance_id)
+        payload.ref_id = ref_id
     item = {
         "_id": service.new_id("itinerary_item"),
         "type": "itinerary_item",
