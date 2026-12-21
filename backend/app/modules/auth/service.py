@@ -254,9 +254,12 @@ async def setup_totp(user_id: str, email: str) -> dict:
     doc = await couch.db.get_doc(settings.couchdb_db, f"user:{user_id}")
     if user_totp_enabled(doc):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="2FA is already enabled")
-    secret = generate_secret()
-    doc["totp_pending_secret"] = secret
-    await couch.db.put_doc(settings.couchdb_db, doc)
+    # Idempotent: bei erneutem Aufruf (z. B. App neu geöffnet) bleibt das
+    # pending Secret gleich, damit der Authenticator-Eintrag weiter passt.
+    secret = doc.get("totp_pending_secret") or generate_secret()
+    if not doc.get("totp_pending_secret"):
+        doc["totp_pending_secret"] = secret
+        await couch.db.put_doc(settings.couchdb_db, doc)
     return {"secret": secret, "otpauth_url": otpauth_url(secret, email)}
 
 

@@ -120,6 +120,18 @@ def test_2fa_setup_enable_disable_flow(fake_db):
     assert resp.status_code == 400
 
 
+def test_2fa_setup_is_idempotent(fake_db):
+    user_id = _make_user(fake_db)
+    headers = _headers(user_id)
+    first = client.post("/v1/auth/me/2fa/setup", headers=headers).json()
+    second = client.post("/v1/auth/me/2fa/setup", headers=headers).json()
+    assert first["secret"] == second["secret"]
+    assert first["otpauth_url"] == second["otpauth_url"]
+    # pending secret überlebt "App-Neustart" und kann bestätigt werden
+    resp = client.post("/v1/auth/me/2fa/enable", json={"code": totp_code(first["secret"])}, headers=headers)
+    assert resp.status_code == 200 and resp.json() == {"enabled": True}
+
+
 def test_2fa_disable_with_password(fake_db):
     user_id = _make_user(fake_db, totp=True)
     headers = _headers(user_id)
