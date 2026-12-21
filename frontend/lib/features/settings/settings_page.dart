@@ -43,13 +43,22 @@ class _SettingsPageState extends State<SettingsPage> {
     final auth = context.read<AuthController>();
     final api = auth.api!;
     try {
-      final me = await api.get('/v1/auth/me');
-      final notifs = await api.get('/v1/auth/me/notifications');
-      final passkeys = await api.get('/v1/auth/me/passkeys') as List<dynamic>;
-      final prefs = await api.get('/v1/auth/me/prefs') as Map<String, dynamic>;
-      _locale = await auth.storage.locale();
-      _biometricEnabled = await auth.storage.biometricEnabled();
-      final storedTheme = await auth.storage.theme();
+      final results = await Future.wait([
+        api.get('/v1/auth/me'),
+        api.get('/v1/auth/me/notifications'),
+        api.get('/v1/auth/me/passkeys'),
+        api.get('/v1/auth/me/prefs'),
+        auth.storage.locale(),
+        auth.storage.biometricEnabled(),
+        auth.storage.theme(),
+      ]);
+      final me = results[0] as Map<String, dynamic>;
+      final notifs = results[1] as Map<String, dynamic>;
+      final passkeys = results[2] as List<dynamic>;
+      final prefs = results[3] as Map<String, dynamic>;
+      _locale = results[4] as String;
+      _biometricEnabled = results[5] as bool;
+      final storedTheme = results[6] as String;
       if (mounted) {
         setState(() {
           _nameController.text = me['name']?.toString() ?? '';

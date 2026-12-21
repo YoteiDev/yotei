@@ -32,9 +32,8 @@ class _YoteiAppState extends State<YoteiApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _auth.checkLockOnResume();
-    }
+    // Biometrie-Sperre nur beim Kaltstart (init), nicht bei jedem Resume —
+    // checkLockOnResume bleibt bewusst ungenutzt.
   }
 
   @override
