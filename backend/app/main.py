@@ -44,6 +44,23 @@ async def root() -> RedirectResponse:
     return RedirectResponse("/admin/login", status_code=303)
 
 
+@app.get("/.well-known/assetlinks.json")
+async def assetlinks() -> dict:
+    # Digital Asset Links für Android-Passkeys (WebAuthn)
+    fps = [f.strip().upper() for f in settings.android_sha256_fingerprints.split(",") if f.strip()]
+    statements = [
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": settings.android_package_name,
+                "sha256_cert_fingerprints": fps,
+            },
+        }
+    ]
+    return {"asset_statements": statements}
+
+
 app.include_router(appointments_router)
 app.include_router(auth_router)
 app.include_router(trips_router)

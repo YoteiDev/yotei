@@ -17,6 +17,19 @@ def test_root_redirects_to_admin_login():
     assert resp.headers["location"] == "/admin/login"
 
 
+def test_assetlinks_json(fake_db, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "android_package_name", "app.yotei")
+    monkeypatch.setattr(settings, "android_sha256_fingerprints", "aa:bb, cc:dd")
+    client = TestClient(app)
+    resp = client.get("/.well-known/assetlinks.json")
+    assert resp.status_code == 200
+    stmt = resp.json()["asset_statements"][0]
+    assert stmt["target"]["package_name"] == "app.yotei"
+    assert stmt["target"]["sha256_cert_fingerprints"] == ["AA:BB", "CC:DD"]
+
+
 def test_oidc_login_html_redirect_for_browsers(fake_db, monkeypatch):
     from app.modules.auth import oidc as oidc_module
 
