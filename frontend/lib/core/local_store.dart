@@ -65,6 +65,11 @@ class LocalStore {
     await database.delete('outbox', where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> clearCache() async {
+    final database = await db();
+    await database.delete('cache');
+  }
+
   Future<int> outboxCount() async {
     final database = await db();
     final rows = await database.rawQuery('SELECT COUNT(*) AS c FROM outbox');

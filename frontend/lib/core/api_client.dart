@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -62,7 +63,12 @@ class ApiClient {
     final uri = _uri(path, query);
     try {
       final result = await _sendNetwork(method, uri, body);
+      final wasOffline = offline.value;
       offline.value = false;
+      if (wasOffline) {
+        // Verbindung wieder da -> Outbox abarbeiten und Cache aktualisieren lassen
+        unawaited(syncOutbox());
+      }
       if (method == 'GET') {
         await store.putCache(uri.toString(), result);
       }
@@ -107,6 +113,7 @@ class ApiClient {
     }
     if (synced > 0) {
       offline.value = false;
+      await store.clearCache(); // nächster Read lädt frisch vom Server
     }
     return synced;
   }
