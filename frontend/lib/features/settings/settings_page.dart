@@ -30,6 +30,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _startView = 'home';
   String _theme = 'dark';
   bool _loading = true;
+  List<Map<String, dynamic>> _outbox = [];
   bool _saving = false;
   String? _error;
 
@@ -59,6 +60,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _locale = results[4] as String;
       _biometricEnabled = results[5] as bool;
       final storedTheme = results[6] as String;
+      final outbox = await api.store.outboxItems();
       if (mounted) {
         setState(() {
           _nameController.text = me['name']?.toString() ?? '';
@@ -75,6 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
             'reminders': notifs['reminders'] as bool? ?? true,
             'invites': notifs['invites'] as bool? ?? true,
           };
+          _outbox = outbox;
           _loading = false;
         });
       }
@@ -91,6 +94,23 @@ class _SettingsPageState extends State<SettingsPage> {
           _error = e.toString();
           _loading = false;
         });
+      }
+    }
+  }
+
+  Future<void> _syncNow() async {
+    final api = context.read<AuthController>().api!;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final n = await api.syncOutbox();
+      if (mounted) {
+        setState(() {});
+        await _load();
+        messenger.showSnackBar(SnackBar(content: Text(n > 0 ? '$n Änderung(en) synchronisiert' : 'Alles bereits synchronisiert')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(e.detail)));
       }
     }
   }
@@ -470,6 +490,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
+    final api = auth.api!;
     return Scaffold(
       appBar: AppBar(title: const Text('Einstellungen')),
       body: _loading
@@ -536,6 +557,36 @@ class _SettingsPageState extends State<SettingsPage> {
                   onPressed: _saving ? null : _saveProfile,
                   icon: const Icon(Icons.save),
                   label: const Text('Speichern'),
+                ),
+                const SizedBox(height: 24),
+                Text('Offline & Sync', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Card(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: Icon(api.offline.value ? Icons.cloud_off : Icons.cloud_done,
+                            color: api.offline.value ? Theme.of(context).colorScheme.tertiary : Colors.green),
+                        title: Text(api.offline.value ? 'Offline' : 'Online'),
+                        subtitle: Text(_outbox.isEmpty
+                            ? 'Alle Änderungen synchronisiert'
+                            : '${_outbox.length} Änderung(en) warten auf Synchronisation'),
+                        trailing: FilledButton.icon(
+                          onPressed: _syncNow,
+                          icon: const Icon(Icons.sync),
+                          label: const Text('Sync'),
+                        ),
+                      ),
+                      for (final item in _outbox)
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.pending_actions, size: 20),
+                          title: Text('${item['method']} ${item['path']}', style: const TextStyle(fontSize: 12)),
+                          subtitle: Text(DateTime.fromMillisecondsSinceEpoch(item['created_at'] as int).toString().substring(0, 19)),
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 24),
                 Text('Konto', style: Theme.of(context).textTheme.titleMedium),
