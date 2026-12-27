@@ -74,6 +74,9 @@ class _TimelinePageState extends State<TimelinePage> {
         });
       }
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await _load();
+      }
       if (mounted) {
         setState(() {
           _error = e.detail;
@@ -132,7 +135,10 @@ class _TimelinePageState extends State<TimelinePage> {
                   await api.patch('/v1/pois/${poi['id']}', body: {'trip_ids': trips});
                   await _load();
                 } on ApiException catch (e) {
-                  if (mounted) {
+                  if (e.statusCode == 0) {
+        await _load();
+      }
+      if (mounted) {
                     messenger.showSnackBar(SnackBar(content: Text(e.detail)));
                   }
                 }
@@ -204,6 +210,9 @@ class _TimelinePageState extends State<TimelinePage> {
       });
       await _load();
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await _load();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
@@ -216,6 +225,9 @@ class _TimelinePageState extends State<TimelinePage> {
       await api.patch('/v1/itinerary/${item['id']}', body: {'date': _fmtDay(day)});
       await _load();
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await _load();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
@@ -236,6 +248,9 @@ class _TimelinePageState extends State<TimelinePage> {
       await api.patch('/v1/itinerary/${item['id']}', body: {'end_date': _fmtDay(newEnd)});
       await _load();
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await _load();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
@@ -341,6 +356,9 @@ class _TimelinePageState extends State<TimelinePage> {
       }
       await _load();
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await _load();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
@@ -493,7 +511,10 @@ class _TimelinePageState extends State<TimelinePage> {
           await api.post('/v1/pois/from-idea/${idea['id']}', body: {'trip_ids': [_tripId]});
           await _load();
         } on ApiException catch (e) {
-          if (mounted) {
+          if (e.statusCode == 0) {
+        await _load();
+      }
+      if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
           }
         }
@@ -508,7 +529,10 @@ class _TimelinePageState extends State<TimelinePage> {
           });
           await _load();
         } on ApiException catch (e) {
-          if (mounted) {
+          if (e.statusCode == 0) {
+        await _load();
+      }
+      if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
           }
         }
@@ -572,6 +596,9 @@ class _TimelinePageState extends State<TimelinePage> {
       });
       await _load();
     } on ApiException catch (e) {
+      if (e.statusCode == 0) {
+        await _load();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
       }
@@ -606,7 +633,10 @@ class _TimelinePageState extends State<TimelinePage> {
 
   Widget _itemTile(Map<String, dynamic> item, bool hasEnd) {
     double dragAcc = 0;
-    return Column(
+    final pending = item['pending'] == true;
+    return Opacity(
+      opacity: pending ? 0.55 : 1,
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
@@ -641,6 +671,7 @@ class _TimelinePageState extends State<TimelinePage> {
           ),
         ),
       ],
+      ),
     );
   }
 
