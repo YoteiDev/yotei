@@ -84,6 +84,7 @@ class ApiClient {
       } else {
         // Schreibzugriff in die Outbox legen, später synchronisieren
         await store.enqueue(method, uri.toString(), body);
+        await _applyOptimistic(method, uri, body);
         throw ApiException(0, 'Offline — die Änderung wird bei Verbindung automatisch synchronisiert');
       }
       rethrow;
@@ -96,6 +97,63 @@ class ApiClient {
       ..body = body is String ? body : jsonEncode(body ?? {});
     final resp = await http.Response.fromStream(await request.send());
     return _handle(resp);
+  }
+
+  /// Optimistische lokale Spiegelung einer queued Mutation im Lese-Cache,
+  /// damit die UI den neuen Stand sofort anzeigt (als pending markiert).
+  Future<void> _applyOptimistic(String method, Uri uri, Object? body) async {
+    final path = uri.path;
+    final bodyMap = body is Map<String, dynamic>
+        ? body
+        : (body is String && body.isNotEmpty ? jsonDecode(body) as Map<String, dynamic> : <String, dynamic>{});
+    final entries = await store.allCacheEntries();
+    Future<void> updateList(String keyPrefix, bool Function(dynamic) test) async {
+      for (final entry in entries.entries) {
+        if (!entry.key.startsWith(keyPrefix)) {
+          continue;
+        }
+        final list = (jsonDecode(entry.value) as List).cast<Map<String, dynamic>>();
+        var changed = false;
+        if (method == 'POST') {
+          list.add({...bodyMap, 'id': 'local:${DateTime.now().millisecondsSinceEpoch}', 'pending': true});
+          changed = true;
+        } else {
+          list.removeWhere((e) {
+            final hit = test(e);
+            if (hit && method == 'DELETE') {
+              changed = true;
+              return true;
+            }
+            return false;
+          });
+          if (method == 'PATCH') {
+            for (var i = 0; i < list.length; i++) {
+              if (test(list[i])) {
+                list[i] = {...list[i], ...bodyMap, 'pending': true};
+                changed = true;
+              }
+            }
+          }
+        }
+        if (changed) {
+          await store.putCache(entry.key, list);
+        }
+      }
+    }
+
+    if (RegExp(r'^/v1/trips/[^/]+/itinerary$').hasMatch(path) && method == 'POST') {
+      await updateList('$serverUrl/v1/trips/', (e) => false);
+    } else if (RegExp(r'^/v1/itinerary/[^/]+$').hasMatch(path)) {
+      final id = path.split('/').last;
+      await updateList('$serverUrl/v1/trips/', (e) => e['id']?.toString() == id || e['id']?.toString() == 'itinerary_item:$id');
+    } else if (path == '/v1/pois' && method == 'POST') {
+      await updateList('$serverUrl/v1/pois', (e) => false);
+    } else if (RegExp(r'^/v1/pois/[^/]+$').hasMatch(path)) {
+      final id = path.split('/').last;
+      await updateList('$serverUrl/v1/pois', (e) => e['id']?.toString() == id || e['id']?.toString() == 'poi:$id');
+    } else if (path == '/v1/trips' && method == 'POST') {
+      await updateList('$serverUrl/v1/trips', (e) => false);
+    }
   }
 
   /// Outbox abarbeiten (nach Login / bei wiederhergestellter Verbindung)

@@ -65,6 +65,12 @@ class LocalStore {
     await database.delete('outbox', where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<Map<String, String>> allCacheEntries() async {
+    final database = await db();
+    final rows = await database.query('cache');
+    return {for (final r in rows) r['key'] as String: r['value'] as String};
+  }
+
   Future<void> clearCache() async {
     final database = await db();
     await database.delete('cache');
