@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
-import 'package:table_calendar/table_calendar.dart';
 
 import '../../core/api_client.dart';
 import '../../core/auth_controller.dart';
+import 'timeline_editors.dart';
+import 'timeline_map.dart';
+import 'timeline_models.dart';
+import 'timeline_schedule.dart';
+import 'trip_planning_controller.dart';
 
 class TimelinePage extends StatefulWidget {
   const TimelinePage({super.key, required this.trip});
@@ -17,161 +19,118 @@ class TimelinePage extends StatefulWidget {
 }
 
 class _TimelinePageState extends State<TimelinePage> {
-  List<dynamic> _items = [];
-  List<dynamic> _pois = [];
-  List<dynamic> _ideas = [];
-  bool _loading = true;
-  String? _error;
-  DateTime _focusedDay = DateTime.now();
-  DateTime _selectedDay = DateTime.now();
-  bool _fabOpen = false;
-
-  String get _tripId => widget.trip['id'].toString();
-
-  List<DateTime> get _days {
-    final start = DateTime.tryParse(widget.trip['start_date']?.toString() ?? '');
-    final end = DateTime.tryParse(widget.trip['end_date']?.toString() ?? '');
-    if (start == null) {
-      // kein Zeitraum hinterlegt: Platzhalter = nächste 7 Tage
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      return List.generate(7, (i) => today.add(Duration(days: i)));
-    }
-    final last = end ?? start.add(const Duration(days: 6));
-    return List.generate(last.difference(start).inDays + 1, (i) => start.add(Duration(days: i)));
-  }
+  late TripPlanningController _controller;
 
   @override
   void initState() {
     super.initState();
-    _selectedDay = _days.first;
-    _focusedDay = _days.first;
-    _load();
-  }
-
-  Future<void> _load() async {
-    final api = context.read<AuthController>().api;
-    if (api == null) {
-      return;
-    }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final items = await api.get('/v1/trips/$_tripId/itinerary') as List<dynamic>;
-      final pois = await api.get('/v1/pois') as List<dynamic>;
-      List<dynamic> ideas = [];
-      try {
-        ideas = await api.get('/v1/ideas') as List<dynamic>;
-      } catch (_) {}
-      if (mounted) {
-        setState(() {
-          _items = items;
-          _pois = pois.where((p) => (p['trip_ids'] as List? ?? []).contains(_tripId)).toList();
-          _ideas = ideas;
-          _loading = false;
-        });
-      }
-    } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-        setState(() {
-          _error = e.detail;
-          _loading = false;
-        });
-      }
-    }
-  }
-
-  List<dynamic> _itemsOn(DateTime day) {
-    final key = _fmtDay(day);
-    return _items.where((i) {
-      final d = i['date']?.toString();
-      final end = i['end_date']?.toString();
-      return d == key || (end != null && end.compareTo(key) >= 0 && d != null && d.compareTo(key) <= 0);
-    }).toList();
-  }
-
-  static String _fmtDay(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-  Future<bool> _confirm(String title, String message) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Ja, entfernen'),
-          ),
-        ],
-      ),
+    _controller = TripPlanningController(
+      trip: widget.trip,
+      api: context.read<AuthController>().api,
     );
-    return ok == true;
   }
 
-  Future<void> _poiOptions(Map<String, dynamic> poi) async {
-    final api = context.read<AuthController>().api!;
-    final onlyThisTrip = ((poi['trip_ids'] as List? ?? []).length <= 1);
-    await showDialog(
+  @override
+  void didUpdateWidget(covariant TimelinePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trip['id'] != widget.trip['id']) {
+      _controller.dispose();
+      _controller = TripPlanningController(
+        trip: widget.trip,
+        api: context.read<AuthController>().api,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _openFullscreenSchedule() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+          builder: (_) => FullscreenSchedulePage(controller: _controller)),
+    );
+  }
+
+  void _openFullscreenMap() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => TripMapPage(controller: _controller)),
+    );
+  }
+
+  Future<void> _showAddOptions() async {
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(poi['name']?.toString() ?? 'POI'),
-        content: const Text('Was soll mit diesem POI passieren? (Ideen bleiben im Ideenspeicher, POIs anderer Reisen bleiben erhalten.)'),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              final messenger = ScaffoldMessenger.of(context);
-              final trips = ((poi['trip_ids'] as List? ?? []).where((t) => t.toString() != _tripId).toList());
-              if (await _confirm('Aus Reise entfernen?', 'Der POI bleibt in anderen Reisen/Ideen erhalten, wird hier aber entfernt.')) {
-                try {
-                  await api.patch('/v1/pois/${poi['id']}', body: {'trip_ids': trips});
-                  await _load();
-                } on ApiException catch (e) {
-                  if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-                    messenger.showSnackBar(SnackBar(content: Text(e.detail)));
-                  }
-                }
-              }
-            },
-            child: const Text('Aus dieser Reise entfernen'),
-          ),
-          if (onlyThisTrip)
-            TextButton(
-              onPressed: () async {
-                Navigator.of(context).pop();
-                final messenger = ScaffoldMessenger.of(context);
-                if (await _confirm('POI endgültig löschen?', 'Der POI wird komplett gelöscht. Rückgängig ist das nicht.')) {
-                  try {
-                    await api.delete('/v1/pois/${poi['id']}');
-                    await _load();
-                  } on ApiException catch (e) {
-                    messenger.showSnackBar(SnackBar(content: Text(e.detail)));
-                  }
-                }
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.event_available),
+              title: const Text('Eintrag oder Platzhalter'),
+              subtitle: const Text(
+                  'Fester Eintrag, Notiz, offener Punkt oder optionaler POI'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await openItineraryEditor(context, _controller, null,
+                    initialDay: _controller.selectedDay);
               },
-              child: const Text('Endgültig löschen', style: TextStyle(color: Colors.red)),
             ),
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Abbrechen')),
-        ],
+            ListTile(
+              leading: const Icon(Icons.add_location_alt),
+              title: const Text('Neuer POI'),
+              subtitle: const Text('Hotel, Restaurant, Aktivität und mehr'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await openNewPoi(context, _controller,
+                    initialDay: _controller.selectedDay);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.location_city),
+              title: const Text('Neuer Ort'),
+              subtitle: const Text(
+                  'Stadt oder Region als Wrapper für untergeordnete POIs'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await openNewPoi(context, _controller,
+                    category: 'place', allowSchedule: false);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.lightbulb_outline),
+              title: const Text('POI aus Ideen'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await _pickIdea();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('POI aus früheren Reisen'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                await _pickExistingPoi();
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  void _showPicker(String title, List<dynamic> options, Future<void> Function(Map<String, dynamic>) onPick) {
-    showDialog(
+  Future<void> _showPicker(
+    String title,
+    List<Map<String, dynamic>> options,
+    Future<void> Function(Map<String, dynamic> value) onPick,
+  ) async {
+    final selected = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: SizedBox(
           width: double.maxFinite,
@@ -180,711 +139,409 @@ class _TimelinePageState extends State<TimelinePage> {
               : ListView.builder(
                   shrinkWrap: true,
                   itemCount: options.length,
-                  itemBuilder: (context, i) {
-                    final o = options[i] as Map<String, dynamic>;
+                  itemBuilder: (context, index) {
+                    final option = options[index];
                     return ListTile(
-                      dense: true,
-                      title: Text(o['name']?.toString() ?? o['title']?.toString() ?? o['id'].toString()),
-                      subtitle: Text(o['city']?.toString() ?? o['url']?.toString() ?? ''),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        onPick(o);
-                      },
+                      title: Text(option['name']?.toString() ??
+                          option['title']?.toString() ??
+                          option['id'].toString()),
+                      subtitle: Text(option['city']?.toString() ??
+                          option['url']?.toString() ??
+                          ''),
+                      onTap: () => Navigator.of(dialogContext).pop(option),
                     );
                   },
                 ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Schließen'))],
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Abbrechen')),
+        ],
       ),
     );
+    if (selected != null && mounted) {
+      await onPick(selected);
+    }
   }
 
-  Future<void> _addPoiToDay(Map<String, dynamic> poi, DateTime day) async {
-    final api = context.read<AuthController>().api!;
+  Future<void> _pickIdea() async {
+    final ideas = _controller.ideas
+        .where((idea) => idea['status'] != 'assigned')
+        .toList();
+    await _showPicker('Aus Ideenliste', ideas, (idea) async {
+      final body = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (_) => _IdeaImportDialog(controller: _controller),
+      );
+      if (body == null || !mounted) {
+        return;
+      }
+      final created = await _controller.createPoiFromIdea(idea, body);
+      if (created != null && mounted) {
+        await openExistingPoi(context, _controller, created);
+      }
+    });
+  }
+
+  Future<void> _pickExistingPoi() async {
+    final api = context.read<AuthController>().api;
+    if (api == null) {
+      return;
+    }
     try {
-      await api.post('/v1/trips/$_tripId/itinerary', body: {
-        'date': _fmtDay(day),
-        'title': poi['name']?.toString() ?? 'POI',
-        'ref_type': 'poi',
-        'ref_id': poi['id'],
+      final result = await api.get('/v1/pois');
+      final all = (result as List? ?? [])
+          .whereType<Map>()
+          .map((poi) => Map<String, dynamic>.from(poi))
+          .toList();
+      final candidates = all
+          .where((poi) =>
+              !(poi['trip_ids'] as List? ?? []).contains(_controller.tripId))
+          .toList();
+      if (!mounted) {
+        return;
+      }
+      await _showPicker('Aus früheren Reisen', candidates, (poi) async {
+        final success = await _controller.addExistingPoi(poi);
+        if (success && mounted && !isPlace(poi)) {
+          await openExistingPoi(context, _controller, poi);
+        }
       });
-      await _load();
-    } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await _load();
-      }
+    } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.detail)));
       }
     }
   }
 
-  Future<void> _moveItemToDay(Map<String, dynamic> item, DateTime day) async {
-    final api = context.read<AuthController>().api!;
-    try {
-      await api.patch('/v1/itinerary/${item['id']}', body: {'date': _fmtDay(day)});
-      await _load();
-    } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
-      }
-    }
-  }
-
-  Future<void> _resizeItem(Map<String, dynamic> item, int extraDays) async {
-    if (extraDays <= 0) {
-      return;
-    }
-    final api = context.read<AuthController>().api!;
-    final start = DateTime.tryParse(item['date']?.toString() ?? '');
-    if (start == null) {
-      return;
-    }
-    final newEnd = start.add(Duration(days: extraDays));
-    try {
-      await api.patch('/v1/itinerary/${item['id']}', body: {'end_date': _fmtDay(newEnd)});
-      await _load();
-    } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
-      }
-    }
-  }
-
-  Future<void> _editItem(Map<String, dynamic>? item) async {
-    final api = context.read<AuthController>().api!;
-    final titleController = TextEditingController(text: item?['title']?.toString() ?? '');
-    final timeController = TextEditingController(text: item?['time']?.toString() ?? '');
-    DateTime? date = item != null ? DateTime.tryParse(item['date']?.toString() ?? '') : _selectedDay;
-    DateTime? endDate = item != null && item['end_date'] != null ? DateTime.tryParse(item['end_date'].toString()) : null;
-    final isNew = item == null;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(isNew ? 'Neuer Zeitplan-Eintrag' : 'Eintrag bearbeiten'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Titel *', prefixIcon: Icon(Icons.event)),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final d = await showDatePicker(
-                              context: context, initialDate: date ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
-                          if (d != null) {
-                            setDialogState(() => date = d);
-                          }
-                        },
-                        child: Text(date == null ? 'Starttag' : _fmtDay(date!)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          final d = await showDatePicker(
-                              context: context, initialDate: endDate ?? date ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
-                          if (d != null) {
-                            setDialogState(() => endDate = d);
-                          }
-                        },
-                        child: Text(endDate == null ? 'Endtag (opt.)' : _fmtDay(endDate!)),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: timeController,
-                  decoration: const InputDecoration(labelText: 'Uhrzeit (opt., HH:MM)', prefixIcon: Icon(Icons.schedule)),
-                  keyboardType: TextInputType.datetime,
-                ),
-              ],
-            ),
-          ),
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: Text(
+              'Reiseplanung: ${widget.trip['title']?.toString() ?? 'Reise'}'),
           actions: [
-            if (!isNew)
-              TextButton(
-                onPressed: () async {
-                  if (await _confirm('Eintrag löschen?', 'Der Zeitplan-Eintrag wird entfernt.')) {
-                    await api.delete('/v1/itinerary/${item['id']}');
-                    if (context.mounted) {
-                      Navigator.of(context).pop(false);
-                      _load();
-                    }
-                  }
-                },
-                child: const Text('Löschen', style: TextStyle(color: Colors.red)),
-              ),
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Speichern')),
+            IconButton(
+                onPressed: _controller.load,
+                tooltip: 'Neu laden',
+                icon: const Icon(Icons.refresh)),
           ],
         ),
+        floatingActionButton: FloatingActionButton(
+          onPressed: _showAddOptions,
+          tooltip: 'Eintrag, POI oder Ort hinzufügen',
+          child: const Icon(Icons.add),
+        ),
+        body: _controller.loading &&
+                _controller.pois.isEmpty &&
+                _controller.items.isEmpty
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _controller.load,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+                  children: [
+                    if (_controller.error != null)
+                      Card(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        child: ListTile(
+                          leading: const Icon(Icons.cloud_off_outlined),
+                          title: Text(_controller.error!),
+                          trailing: TextButton(
+                              onPressed: _controller.load,
+                              child: const Text('Erneut versuchen')),
+                        ),
+                      ),
+                    if (widget.trip['start_date'] == null)
+                      const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text(
+                            'Kein Reisezeitraum hinterlegt. Bis dahin werden die nächsten sieben Tage angezeigt.',
+                          ),
+                        ),
+                      ),
+                    TripMapCard(
+                        controller: _controller, onExpand: _openFullscreenMap),
+                    const SizedBox(height: 12),
+                    CompactTimelineCard(
+                        controller: _controller,
+                        onExpand: _openFullscreenSchedule),
+                    const SizedBox(height: 12),
+                    _PlaceHierarchy(controller: _controller),
+                  ],
+                ),
+              ),
       ),
     );
-    if (ok != true) {
-      return;
-    }
-    if (titleController.text.trim().isEmpty || date == null) {
-      return;
-    }
-    try {
-      final body = {
-        'date': _fmtDay(date!),
-        if (endDate != null) 'end_date': _fmtDay(endDate!),
-        if (timeController.text.trim().isNotEmpty) 'time': timeController.text.trim(),
-        'title': titleController.text.trim(),
-      };
-      if (isNew) {
-        await api.post('/v1/trips/$_tripId/itinerary', body: body);
-      } else {
-        await api.patch('/v1/itinerary/${item['id']}', body: body);
-      }
-      await _load();
-    } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
-      }
-    }
   }
+}
 
-  List<CircleMarker> _outlines() {
-    double radiusFor(Map<String, dynamic> p) {
-      final cat = p['category']?.toString() ?? '';
-      final details = (p['details'] as Map?)?.cast<String, dynamic>() ?? {};
-      if (details['radius_m'] is num) {
-        return (details['radius_m'] as num).toDouble();
-      }
-      if (cat == 'city' || cat == 'town') {
-        return 8000;
-      }
-      if (cat == 'village') {
-        return 3000;
-      }
-      return 1000;
-    }
+class _PlaceHierarchy extends StatelessWidget {
+  const _PlaceHierarchy({required this.controller});
 
-    return [
-      for (final p in _pois)
-        if (p['latitude'] != null && p['longitude'] != null)
-          CircleMarker(
-            point: LatLng((p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()),
-            radius: radiusFor(p as Map<String, dynamic>),
-            useRadiusInMeter: true,
-            color: Colors.transparent,
-            borderColor: Colors.teal,
-            borderStrokeWidth: 2,
-          ),
-    ];
-  }
+  final TripPlanningController controller;
 
-  List<Marker> _markers() {
-    return [
-      for (final p in _pois)
-        if (p['latitude'] != null && p['longitude'] != null)
-          Marker(
-            point: LatLng((p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()),
-            width: 32,
-            height: 32,
-            child: const Icon(Icons.place, color: Colors.red, size: 28),
-          ),
-    ];
-  }
-
-  CameraFit _fitAll() {
-    final pts = _markers().map((m) => m.point).toList();
-    return CameraFit.coordinates(
-      coordinates: pts.isEmpty ? [const LatLng(51.0, 10.0)] : pts,
-      maxZoom: pts.isEmpty ? 4 : 15,
-      padding: const EdgeInsets.all(32),
-    );
-  }
-
-  Widget _mapCard() {
-    final markers = _markers();
-    if (markers.isEmpty) {
-      return const SizedBox.shrink(); // Karte nur zeigen, wenn es POIs mit Koordinaten gibt
-    }
+  @override
+  Widget build(BuildContext context) {
+    final places = controller.places;
+    final unassigned = unassignedPois(controller.pois);
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () {
-          Navigator.of(context).push(MaterialPageRoute(builder: (_) => _MapFullPage(pois: _pois)));
-        },
-        child: SizedBox(
-          height: 180,
-          child: AbsorbPointer(
-            child: FlutterMap(
-              options: MapOptions(initialCameraFit: _fitAll()),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'app.yotei',
-                ),
-                CircleLayer(circles: _outlines()),
-                MarkerLayer(markers: markers),
-              ],
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.account_tree_outlined),
+            title: const Text('Orte & POIs'),
+            subtitle: Text(
+                '${places.length} Orte · ${controller.pois.length - places.length} untergeordnete/unzugeordnete POIs'),
+            trailing: IconButton(
+              onPressed: () => openNewPoi(context, controller,
+                  category: 'place', allowSchedule: false),
+              tooltip: 'Ort hinzufügen',
+              icon: const Icon(Icons.add_business),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fabMenu() {
-    final actions = [
-      (Icons.add, 'Neuer Eintrag', () => _editItem(null)),
-      (Icons.add_location_alt, 'POI neu', () => _addPoiDialogChoice('new')),
-      (Icons.history, 'POI aus früheren Reisen', () => _addPoiDialogChoice('old')),
-      (Icons.lightbulb, 'POI aus Ideen', () => _addPoiDialogChoice('ideas')),
-    ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (var i = actions.length - 1; i >= 0; i--)
-          if (_fabOpen) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+          const Divider(height: 1),
+          for (final place in places)
+            LongPressDraggable<Map<String, dynamic>>(
+              data: place,
+              feedback: Material(
+                  child: Chip(label: Text(place['name']?.toString() ?? 'Ort'))),
+              child: ExpansionTile(
+                leading: const Icon(Icons.location_city),
+                title: Text(place['name']?.toString() ?? 'Ort'),
+                subtitle: Text(
+                  [
+                    place['city'],
+                    place['country'],
+                    '${childPois(place['id']?.toString(), controller.pois).length} POIs',
+                  ]
+                      .where((value) =>
+                          value != null && value.toString().isNotEmpty)
+                      .join(' · '),
+                ),
                 children: [
-                  Card(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: Text(actions[i].$2, style: const TextStyle(fontSize: 12)),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: ListTile(
+                      leading: const Icon(Icons.add_location_alt),
+                      title: const Text('Untergeordneten POI hinzufügen'),
+                      onTap: () => openNewPoi(
+                        context,
+                        controller,
+                        parentId: place['id']?.toString(),
+                        initialDay: controller.selectedDay,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  FloatingActionButton.small(
-                    heroTag: 'fab_${actions[i].$1}',
-                    onPressed: () {
-                      setState(() => _fabOpen = false);
-                      actions[i].$3();
-                    },
-                    child: Icon(actions[i].$1),
+                  for (final poi
+                      in childPois(place['id']?.toString(), controller.pois))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: _PoiTile(controller: controller, poi: poi),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: _PoiTile(
+                        controller: controller, poi: place, isPlaceTile: true),
                   ),
                 ],
               ),
             ),
-          ],
-        FloatingActionButton(
-          heroTag: 'fab_main',
-          onPressed: () => setState(() => _fabOpen = !_fabOpen),
-          child: AnimatedRotation(
-            turns: _fabOpen ? 0.125 : 0,
-            duration: const Duration(milliseconds: 200),
-            child: const Icon(Icons.add),
+          ExpansionTile(
+            initiallyExpanded: unassigned.isNotEmpty,
+            leading: Icon(Icons.inbox_outlined,
+                color: Theme.of(context).colorScheme.error),
+            title: const Text('Ohne Ort in dieser Reise'),
+            subtitle: Text(
+                '${unassigned.length} POIs · Zuordnung hier oder beim Bearbeiten nachholen'),
+            children: [
+              for (final poi in unassigned)
+                _PoiTile(controller: controller, poi: poi),
+              if (unassigned.isEmpty)
+                const ListTile(
+                    title: Text('Alle POIs sind einem Ort zugeordnet.')),
+            ],
           ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _addPoiDialogChoice(String choice) async {
-    setState(() => _fabOpen = false);
-    final api = context.read<AuthController>().api!;
-    if (choice == 'new') {
-      await _addPoiDialogNew(api);
-    } else if (choice == 'ideas') {
-      _showPicker('Aus Ideenliste', _ideas, (idea) async {
-        try {
-          await api.post('/v1/pois/from-idea/${idea['id']}', body: {'trip_ids': [_tripId]});
-          await _load();
-        } on ApiException catch (e) {
-          if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
-          }
-        }
-      });
-    } else if (choice == 'old') {
-      final allPois = await api.get('/v1/pois') as List<dynamic>;
-      final candidates = allPois.where((p) => !(p['trip_ids'] as List? ?? []).contains(_tripId)).toList();
-      _showPicker('Aus früheren Reisen', candidates, (poi) async {
-        try {
-          await api.patch('/v1/pois/${poi['id']}', body: {
-            'trip_ids': [...(poi['trip_ids'] as List? ?? []), _tripId],
-          });
-          await _load();
-        } on ApiException catch (e) {
-          if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
-          }
-        }
-      });
-    }
-  }
-
-  Future<void> _addPoiDialogNew(ApiClient api) async {
-    final nameController = TextEditingController();
-    final cityController = TextEditingController();
-    final countryController = TextEditingController(text: widget.trip['country']?.toString() ?? '');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Neuer POI'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Name *')),
-            const SizedBox(height: 8),
-            TextField(controller: cityController, decoration: const InputDecoration(labelText: 'Stadt')),
-            const SizedBox(height: 8),
-            TextField(controller: countryController, decoration: const InputDecoration(labelText: 'Land *')),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Anlegen')),
         ],
       ),
     );
-    if (ok != true || nameController.text.trim().isEmpty || !mounted) {
-      return;
-    }
-    try {
-      final city = cityController.text.trim();
-      String? parentId;
-      if (city.isNotEmpty) {
-        final existing = _pois.where((p) =>
-            (p['category']?.toString() == 'place' || p['category']?.toString() == 'city') &&
-            (p['name']?.toString().toLowerCase() ?? '') == city.toLowerCase());
-        if (existing.isNotEmpty) {
-          parentId = existing.first['id'].toString();
-        } else {
-          final place = await api.post('/v1/pois', body: {
-            'name': city,
-            'category': 'place',
-            'city': city,
-            'country': countryController.text.trim().isEmpty ? 'Unbekannt' : countryController.text.trim(),
-            'trip_ids': [_tripId],
-          }) as Map<String, dynamic>;
-          parentId = place['id']?.toString();
-        }
-      }
-      await api.post('/v1/pois', body: {
-        'name': nameController.text.trim(),
-        'city': city,
-        'country': countryController.text.trim().isEmpty ? 'Unbekannt' : countryController.text.trim(),
-        if (parentId != null) 'parent_id': parentId,
-        'trip_ids': [_tripId],
-      });
-      await _load();
-    } on ApiException catch (e) {
-      if (e.statusCode == 0) {
-        await _load();
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.detail)));
-      }
-    }
   }
+}
 
-  Widget _itemCard(Map<String, dynamic> item) {
-    final end = item['end_date']?.toString();
-    final hasEnd = end != null && end != item['date']?.toString();
-    return Draggable<Map<String, dynamic>>(
-      data: {'kind': 'item', 'item': item},
-      feedback: Material(
-        color: Colors.transparent,
-        child: SizedBox(
-          width: 118,
-          child: Card(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Text('${item['time'] != null ? '${item['time']} ' : ''}${item['title'] ?? ''}', style: const TextStyle(fontSize: 11)),
-            ),
-          ),
-        ),
-      ),
-      childWhenDragging: Opacity(opacity: 0.3, child: _itemTile(item, hasEnd)),
-      child: GestureDetector(
-        onLongPress: () => _editItem(item),
-        child: _itemTile(item, hasEnd),
-      ),
+class _PoiTile extends StatelessWidget {
+  const _PoiTile(
+      {required this.controller, required this.poi, this.isPlaceTile = false});
+
+  final TripPlanningController controller;
+  final Map<String, dynamic> poi;
+  final bool isPlaceTile;
+
+  Future<void> _remove(BuildContext context) async {
+    final confirmed = await confirmPlanningDelete(
+      context,
+      'Aus Reise entfernen?',
+      'Der POI und seine Einträge in dieser Reise werden entfernt. Andere Reisen und Ideen bleiben erhalten.',
     );
+    if (confirmed && context.mounted) {
+      final success = await controller.removePoiFromTrip(poi);
+      if (!success && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(
+                  controller.error ?? 'Der POI konnte nicht entfernt werden.')),
+        );
+      }
+    }
   }
 
-  Widget _itemTile(Map<String, dynamic> item, bool hasEnd) {
-    double dragAcc = 0;
-    final pending = item['pending'] == true;
-    return Opacity(
-      opacity: pending ? 0.55 : 1,
-      child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          onTap: () => _editItem(item),
-          child: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              '${item['time'] != null ? '${item['time']} ' : ''}${item['title'] ?? ''}'
-              '${hasEnd ? ' (bis ${item['end_date']})' : ''}',
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
+  @override
+  Widget build(BuildContext context) {
+    final scheduleCount = controller.items
+        .where((item) =>
+            item['ref_type'] == 'poi' &&
+            poiKey(item['ref_id']) == poiKey(poi['id']))
+        .length;
+    return LongPressDraggable<Map<String, dynamic>>(
+      data: poi,
+      feedback: Material(
+        child: Chip(
+          avatar: const Icon(Icons.place, size: 16),
+          label: Text(poi['name']?.toString() ?? 'POI'),
         ),
-        // Resize-Griff: vertikal ziehen verlängert den Eintrag um ganze Tage
-        GestureDetector(
-          onVerticalDragUpdate: (d) => dragAcc += d.delta.dy,
-          onVerticalDragEnd: (_) {
-            final days = (dragAcc / 48).round();
-            dragAcc = 0;
-            if (days > 0) {
-              _resizeItem(item, days);
+      ),
+      child: ListTile(
+        leading:
+            Icon(isPlace(poi) ? Icons.location_city : Icons.place_outlined),
+        title: Text(poi['name']?.toString() ?? 'POI'),
+        subtitle: Text(
+          '${isPlaceTile ? 'Ort selbst' : categoryLabel(poi['category']?.toString())} · $scheduleCount Einträge · lange drücken zum Ziehen',
+        ),
+        trailing: PopupMenuButton<String>(
+          tooltip: 'POI-Aktionen',
+          onSelected: (action) async {
+            switch (action) {
+              case 'schedule':
+                await controller.addPoiToDay(poi, controller.selectedDay);
+              case 'edit':
+                await openExistingPoi(context, controller, poi);
+              case 'remove':
+                await _remove(context);
             }
           },
-          child: Container(
-            height: 14,
-            alignment: Alignment.center,
-            child: Icon(Icons.drag_handle, size: 14, color: Theme.of(context).colorScheme.outline),
-          ),
+          itemBuilder: (context) => [
+            const PopupMenuItem(
+                value: 'schedule',
+                child: Text('Am ausgewählten Tag einplanen')),
+            const PopupMenuItem(value: 'edit', child: Text('Bearbeiten')),
+            const PopupMenuItem(
+                value: 'remove', child: Text('Aus Reise entfernen')),
+          ],
         ),
-      ],
+        onTap: () => openExistingPoi(context, controller, poi),
       ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final days = _days;
-    final hasTripDates = widget.trip['start_date'] != null;
-    return Scaffold(
-      appBar: AppBar(title: Text('Zeitplan: ${widget.trip['title']?.toString() ?? 'Reise'}')),
-      floatingActionButton: _fabMenu(),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                    ),
-                  if (!hasTripDates)
-                    Card(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      child: const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: Text('Kein Zeitraum hinterlegt — es werden die nächsten 7 Tage als Platzhalter angezeigt. Start/Ende der Reise setzen, um den echten Zeitstrahl zu sehen.'),
-                      ),
-                    ),
-                  if (_mapCard() case final w) ...[w, const SizedBox(height: 12)],
-                  // POI-Palette (draggable in den Zeitstrahl)
-                  if (_pois.isNotEmpty) ...[
-                    SizedBox(
-                      height: 44,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (final p in _pois)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: LongPressDraggable<Map<String, dynamic>>(
-                                data: {'kind': 'poi', 'poi': p},
-                                feedback: Material(
-                                  color: Colors.transparent,
-                                  child: Chip(label: Text(p['name']?.toString() ?? 'POI')),
-                                ),
-                                child: GestureDetector(
-                                  onTap: () => _poiOptions(p as Map<String, dynamic>),
-                                  child: Chip(
-                                    avatar: const Icon(Icons.place, size: 16),
-                                    label: Text(p['name']?.toString() ?? 'POI'),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  // Zeitstrahl: Tagesspalten mit Drag&Drop
-                  SizedBox(
-                    height: 260,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        for (final day in days)
-                          DragTarget<Map<String, dynamic>>(
-                            onAcceptWithDetails: (details) {
-                              final data = details.data;
-                              if (data['kind'] == 'poi') {
-                                _addPoiToDay(data['poi'] as Map<String, dynamic>, day);
-                              } else {
-                                _moveItemToDay(data['item'] as Map<String, dynamic>, day);
-                              }
-                            },
-                            builder: (context, candidate, rejected) => Container(
-                              width: 140,
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                color: candidate.isNotEmpty
-                                    ? Theme.of(context).colorScheme.primaryContainer
-                                    : Theme.of(context).colorScheme.surfaceContainerHighest,
-                                border: Border.all(
-                                  color: candidate.isNotEmpty ? Theme.of(context).colorScheme.primary : Colors.transparent,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.all(8),
-                                    child: Text(
-                                      '${day.day}.${day.month}. ${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][day.weekday - 1]}',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: ListView(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                                      children: [
-                                        for (final i in _itemsOn(day))
-                                          Padding(
-                                            padding: const EdgeInsets.only(bottom: 6),
-                                            child: _itemCard(i as Map<String, dynamic>),
-                                          ),
-                                        if (_itemsOn(day).isEmpty)
-                                          const Padding(
-                                            padding: EdgeInsets.all(6),
-                                            child: Text('Hierher ziehen…', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  // Kalender + Tagesliste
-                  Card(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    child: TableCalendar(
-                      firstDay: DateTime(2020),
-                      lastDay: DateTime(2100),
-                      focusedDay: _focusedDay,
-                      selectedDayPredicate: (d) => isSameDay(d, _selectedDay),
-                      calendarFormat: CalendarFormat.month,
-                      locale: 'de_DE',
-                      onDaySelected: (selected, focused) => setState(() {
-                        _selectedDay = selected;
-                        _focusedDay = focused;
-                      }),
-                      eventLoader: (day) => _itemsOn(day),
-                      calendarStyle: const CalendarStyle(markerDecoration: BoxDecoration(color: Colors.teal, shape: BoxShape.circle)),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(_fmtDay(_selectedDay), style: Theme.of(context).textTheme.titleMedium),
-                  ),
-                  ..._itemsOn(_selectedDay).map(
-                    (i) => ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.event, size: 20),
-                      title: Text('${i['time'] != null ? '${i['time']} ' : ''}${i['title'] ?? ''}'),
-                      subtitle: Text(i['end_date'] != null && i['end_date'] != i['date'] ? 'bis ${i['end_date']}' : ''),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _editItem(i as Map<String, dynamic>),
-                    ),
-                  ),
-                  if (_itemsOn(_selectedDay).isEmpty)
-                    const Padding(padding: EdgeInsets.all(8), child: Text('Keine Einträge an diesem Tag.')),
-                  const SizedBox(height: 80),
-                ],
-              ),
-            ),
     );
   }
 }
 
-class _MapFullPage extends StatelessWidget {
-  const _MapFullPage({required this.pois});
+class _IdeaImportDialog extends StatefulWidget {
+  const _IdeaImportDialog({required this.controller});
 
-  final List<dynamic> pois;
+  final TripPlanningController controller;
+
+  @override
+  State<_IdeaImportDialog> createState() => _IdeaImportDialogState();
+}
+
+class _IdeaImportDialogState extends State<_IdeaImportDialog> {
+  String _category = 'sight';
+  String? _parentId;
+  bool _allowUnassigned = false;
 
   @override
   Widget build(BuildContext context) {
-    final markers = <Marker>[
-      for (final p in pois)
-        if (p['latitude'] != null && p['longitude'] != null)
-          Marker(
-            point: LatLng((p['latitude'] as num).toDouble(), (p['longitude'] as num).toDouble()),
-            width: 36,
-            height: 36,
-            child: const Icon(Icons.place, color: Colors.red, size: 32),
-          ),
-    ];
-    final pts = markers.map((m) => m.point).toList();
-    return Scaffold(
-      appBar: const _AppBarPlaceholder(),
-      body: FlutterMap(
-        options: MapOptions(
-          initialCameraFit: CameraFit.coordinates(
-            coordinates: pts.isEmpty ? [const LatLng(51.0, 10.0)] : pts,
-            maxZoom: pts.isEmpty ? 4 : 16,
-            padding: const EdgeInsets.all(48),
-          ),
-        ),
+    final isPlace = placeCategories.contains(_category);
+    return AlertDialog(
+      title: const Text('Idee als POI übernehmen'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'app.yotei',
+          DropdownButtonFormField<String>(
+            value: _category,
+            decoration: const InputDecoration(labelText: 'Kategorie'),
+            items: const [
+              'place',
+              'city',
+              'hotel',
+              'restaurant',
+              'activity',
+              'shop',
+              'sight'
+            ]
+                .map((category) => DropdownMenuItem(
+                    value: category, child: Text(categoryLabel(category))))
+                .toList(),
+            onChanged: (value) => setState(() {
+              _category = value ?? 'sight';
+              if (placeCategories.contains(_category)) {
+                _parentId = null;
+              }
+            }),
           ),
-          MarkerLayer(markers: markers),
+          if (!isPlace)
+            DropdownButtonFormField<String?>(
+              value: _parentId,
+              decoration:
+                  const InputDecoration(labelText: 'Übergeordneter Ort'),
+              items: [
+                const DropdownMenuItem<String?>(
+                    value: null, child: Text('Ort auswählen')),
+                for (final place in widget.controller.places)
+                  DropdownMenuItem<String?>(
+                    value: place['id'].toString(),
+                    child: Text(place['name']?.toString() ?? 'Ort'),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _parentId = value),
+            ),
+          if (!isPlace)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _allowUnassigned,
+              title: const Text('Vorerst ohne Ort speichern'),
+              onChanged: (value) =>
+                  setState(() => _allowUnassigned = value ?? false),
+            ),
         ],
       ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Abbrechen')),
+        FilledButton(
+          onPressed: () {
+            if (!isPlace && _parentId == null && !_allowUnassigned) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                    content: Text(
+                        'Bitte einen Ort auswählen oder die spätere Zuordnung aktivieren.')),
+              );
+              return;
+            }
+            Navigator.of(context).pop({
+              'category': _category,
+              'parent_id': isPlace ? null : _parentId,
+              'trip_ids': [widget.controller.tripId],
+            });
+          },
+          child: const Text('Übernehmen'),
+        ),
+      ],
     );
   }
-}
-
-class _AppBarPlaceholder extends StatelessWidget implements PreferredSizeWidget {
-  const _AppBarPlaceholder();
-
-  @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
-
-  @override
-  Widget build(BuildContext context) => AppBar(title: const Text('Karte'));
 }

@@ -28,9 +28,9 @@
 | `invite` | Einladungs-Token-Hash, Rolle, Ablauf, Status (pending/accepted/revoked) |
 | `trip` | Reise mit Phase (`planning → pre_trip → during → pre_return → history`) |
 | `participant` | User ↔ Trip, Trip-Rolle, Zahlungsanteil |
-| `poi` | Ort / Restaurant / Aktivität (`category`), Geo, Bewertungen |
+| `poi` | Ort / Restaurant / Aktivität (`category`), Geo, Bewertungen; Städte/Orte als Wrapper über `parent_id` |
 | `stay` / `flight` | Hotel (Check-in/out) / Flug mit Segmenten |
-| `itinerary_item` | Tag/Uhrzeit → stay/flight/poi |
+| `itinerary_item` | Tag, Start/Ende und Uhrzeiten → stay/flight/poi; `kind` für Einträge, Notizen, offene Punkte und optionale POIs |
 | `packing_list` / `packing_item` | Gepäck, Items mit `checked`, Kategorie |
 | `expense` + `expense_item` | **Append-only Ledger**: Ort, Zeit, Währung, Bezahler, Verbraucher/Splits pro Artikel, Beleg als Attachment |
 | `settlement` | Schuldenausgleich zwischen Teilnehmern |
