@@ -1,10 +1,14 @@
+from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class PoiCategory(str, Enum):
     PLACE = "place"
+    CITY = "city"
+    TOWN = "town"
+    VILLAGE = "village"
     HOTEL = "hotel"
     RESTAURANT = "restaurant"
     ACTIVITY = "activity"
@@ -149,37 +153,64 @@ class Flight(BaseModel):
     lounge_access: bool = False
 
 
-class ItineraryItemCreate(BaseModel):
+class ItineraryItemKind(str, Enum):
+    ITEM = "item"
+    NOTE = "note"
+    OPEN = "open"
+    OPTIONAL = "optional"
+
+
+class ItineraryTimes(BaseModel):
+    time: str | None = None
+    end_time: str | None = None
+
+
+class ItineraryTimeInput(ItineraryTimes):
+    @field_validator("time", "end_time")
+    @classmethod
+    def validate_time(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            parsed = datetime.strptime(value, "%H:%M")
+        except ValueError:
+            raise ValueError("time must use HH:MM format") from None
+        if parsed.strftime("%H:%M") != value:
+            raise ValueError("time must use HH:MM format")
+        return value
+
+
+class ItineraryItemCreate(ItineraryTimeInput):
     date: str
     end_date: str | None = None
-    time: str | None = None
     title: str
+    kind: ItineraryItemKind = ItineraryItemKind.ITEM
     ref_type: str | None = None
     ref_id: str | None = None
     notes: str | None = None
     position: int = 0
 
 
-class ItineraryItemUpdate(BaseModel):
+class ItineraryItemUpdate(ItineraryTimeInput):
     date: str | None = None
     end_date: str | None = None
-    time: str | None = None
     title: str | None = None
+    kind: ItineraryItemKind | None = None
     ref_type: str | None = None
     ref_id: str | None = None
     notes: str | None = None
     position: int | None = None
 
 
-class ItineraryItem(BaseModel):
+class ItineraryItem(ItineraryTimes):
     id: str
     type: str = "itinerary_item"
     instance_id: str
     trip_id: str
     date: str
     end_date: str | None = None
-    time: str | None = None
     title: str
+    kind: ItineraryItemKind = ItineraryItemKind.ITEM
     ref_type: str | None = None
     ref_id: str | None = None
     notes: str | None = None

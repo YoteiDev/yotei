@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from ...core import couch
@@ -12,6 +14,7 @@ from .schemas import (
     FlightCreate,
     ItineraryItem,
     ItineraryItemCreate,
+    ItineraryItemKind,
     ItineraryItemUpdate,
     Poi,
     PoiCreate,
@@ -25,6 +28,84 @@ from .schemas import (
 
 router = APIRouter(prefix="/v1", tags=["places"])
 
+PLACE_CATEGORIES = {"place", "city", "town", "village"}
+
+
+def _value(value: object) -> str:
+    return str(getattr(value, "value", value))
+
+
+def _poi_id(value: str) -> str:
+    return value if value.startswith("poi:") else f"poi:{value}"
+
+
+def _is_place(category: object) -> bool:
+    return _value(category) in PLACE_CATEGORIES
+
+
+async def _validated_parent_id(
+    parent_id: str | None,
+    category: object,
+    instance_id: str,
+    poi_id: str | None = None,
+) -> str | None:
+    if _is_place(category):
+        if parent_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Places cannot have a parent POI",
+            )
+        return None
+    if not parent_id:
+        return None
+    normalized = _poi_id(parent_id)
+    if poi_id and normalized == _poi_id(poi_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A POI cannot be its own parent")
+    parent = await get_poi(normalized, instance_id)
+    if not _is_place(parent.category):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="parent_id must reference a place POI",
+        )
+    seen = {normalized}
+    current = parent
+    while current.parent_id:
+        current_id = _poi_id(current.parent_id)
+        if (poi_id and current_id == _poi_id(poi_id)) or current_id in seen:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="POI parent cycle detected")
+        seen.add(current_id)
+        current = await get_poi(current_id, instance_id)
+    return normalized
+
+
+def _validate_itinerary(
+    item_date: str,
+    end_date: str | None,
+    time: str | None,
+    end_time: str | None,
+    kind: object,
+    ref_type: str | None,
+    ref_id: str | None,
+) -> None:
+    try:
+        start = date.fromisoformat(item_date)
+        end = date.fromisoformat(end_date) if end_date else start
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Dates must use YYYY-MM-DD format"
+        ) from None
+    if end < start:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="end_date must not be before date")
+    if end == start and time and end_time and end_time <= time:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="end_time must be after time")
+    kind_value = _value(kind)
+    if bool(ref_type) != bool(ref_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ref_type and ref_id must be set together")
+    if kind_value in (ItineraryItemKind.NOTE.value, ItineraryItemKind.OPEN.value) and ref_type:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Placeholders cannot reference a POI")
+    if kind_value == ItineraryItemKind.OPTIONAL.value and ref_type != "poi":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Optional entries must reference a POI")
+
 
 @router.post("/pois", response_model=Poi, status_code=201)
 async def create_poi(
@@ -32,13 +113,7 @@ async def create_poi(
     instance_id: str = Depends(get_instance_id),
     user: User = Depends(get_current_user),
 ) -> Poi:
-    if payload.parent_id:
-        parent = await get_poi(payload.parent_id, instance_id)
-        if parent.category != "place":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="parent_id must reference a POI of category 'place'",
-            )
+    payload.parent_id = await _validated_parent_id(payload.parent_id, payload.category, instance_id)
     for trip_id in payload.trip_ids:
         await service.require_trip_editor(trip_id, user, instance_id)
     poi = {
@@ -148,6 +223,21 @@ async def update_poi(
         trips_service.ensure_writable(trip)
     raw = await couch.db.get_doc(settings.couchdb_db, poi_id)
     updates = payload.model_dump(exclude_none=True)
+    for field in ("address", "latitude", "longitude", "link", "parent_id"):
+        if field in payload.model_fields_set and getattr(payload, field) is None:
+            updates[field] = None
+    category = updates.get("category", doc.category)
+    if "parent_id" in payload.model_fields_set or "category" in payload.model_fields_set:
+        updates["parent_id"] = await _validated_parent_id(
+            updates.get("parent_id", doc.parent_id), category, instance_id, poi_id
+        )
+    if _is_place(doc.category) and not _is_place(category):
+        pois = await couch.db.find_docs(settings.couchdb_db, {"type": "poi", "instance_id": instance_id})
+        if any(p.get("parent_id") and _poi_id(p["parent_id"]) == _poi_id(poi_id) for p in pois):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Assign child POIs to another place before changing this place's category",
+            )
     if "details" in updates:
         details = dict(raw.get("details") or {})
         details.update(updates.pop("details"))
@@ -278,6 +368,15 @@ async def create_itinerary_item(
 ) -> ItineraryItem:
     trip = await service.require_trip_editor(trip_id, user, instance_id)
     trips_service.ensure_writable(trip)
+    _validate_itinerary(
+        payload.date,
+        payload.end_date,
+        payload.time,
+        payload.end_time,
+        payload.kind,
+        payload.ref_type,
+        payload.ref_id,
+    )
     if payload.ref_type and payload.ref_id:
         # ref_id darf mit oder ohne Präfix ("poi:...") kommen
         ref_id = payload.ref_id.removeprefix(f"{payload.ref_type}:")
@@ -322,7 +421,26 @@ async def update_itinerary_item(
     trip = await service.require_trip_editor(items[0]["trip_id"], user, instance_id)
     trips_service.ensure_writable(trip)
     raw = items[0]
-    for field, value in payload.model_dump(exclude_none=True).items():
+    updates = payload.model_dump(exclude_none=True)
+    for field in ("end_date", "time", "end_time", "ref_type", "ref_id", "notes"):
+        if field in payload.model_fields_set and getattr(payload, field) is None:
+            updates[field] = None
+    merged = {**raw, **updates}
+    _validate_itinerary(
+        merged["date"],
+        merged.get("end_date"),
+        merged.get("time"),
+        merged.get("end_time"),
+        merged.get("kind", ItineraryItemKind.ITEM),
+        merged.get("ref_type"),
+        merged.get("ref_id"),
+    )
+    if ("ref_type" in updates or "ref_id" in updates) and merged.get("ref_type") and merged.get("ref_id"):
+        ref_type = merged["ref_type"]
+        ref_id = merged["ref_id"].removeprefix(f"{ref_type}:")
+        await service.resolve_ref(f"{ref_type}:{ref_id}", instance_id)
+        updates["ref_id"] = ref_id
+    for field, value in updates.items():
         raw[field] = value
     await couch.db.put_doc(settings.couchdb_db, raw)
     return ItineraryItem(**trips_service.doc_to_model(raw, ItineraryItem))
@@ -335,9 +453,19 @@ async def delete_poi(
     user: User = Depends(get_current_user),
 ) -> None:
     poi = await couch.db.get_doc(settings.couchdb_db, poi_id)
-    if poi.get("instance_id") != instance_id:
+    if poi.get("type") != "poi" or poi.get("instance_id") != instance_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="POI not found")
+    children = await couch.db.find_docs(settings.couchdb_db, {"type": "poi", "instance_id": instance_id})
+    for child in children:
+        if child.get("parent_id") and _poi_id(child["parent_id"]) == _poi_id(poi_id):
+            child["parent_id"] = None
+            await couch.db.put_doc(settings.couchdb_db, child)
+    items = await couch.db.find_docs(settings.couchdb_db, {"type": "itinerary_item", "instance_id": instance_id})
+    for item in items:
+        if item.get("ref_type") == "poi" and _poi_id(item.get("ref_id") or "") == _poi_id(poi_id):
+            await couch.db.delete_doc(settings.couchdb_db, item["_id"])
     await couch.db.delete_doc(settings.couchdb_db, poi_id)
+    await trips_service.log_audit(instance_id, user.id, "poi.deleted", poi_id, {"name": poi.get("name")})
 
 
 @router.delete("/itinerary/{item_id}", status_code=204)

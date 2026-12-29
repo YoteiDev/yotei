@@ -218,3 +218,161 @@ def test_poi_from_idea_minimal_payload(fake_db, monkeypatch):
     assert body["country"] == "Unbekannt"
     idea = fake_db.docs["idea:i1"]
     assert idea["status"] == "assigned" and idea["poi_id"] == body["id"]
+
+
+def test_place_hierarchy_validates_and_clears_parent(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    place = _poi(headers, trip, name="Rom", category="city")
+    resp = client.post(
+        "/v1/pois",
+        json={
+            "name": "Colosseum",
+            "category": "sight",
+            "country": "IT",
+            "city": "Rom",
+            "parent_id": place["id"],
+            "trip_ids": [trip["id"]],
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    child = resp.json()
+    assert child["parent_id"] == place["id"]
+
+    invalid = client.post(
+        "/v1/pois",
+        json={
+            "name": "Invalid",
+            "category": "restaurant",
+            "country": "IT",
+            "city": "Rom",
+            "parent_id": child["id"],
+            "trip_ids": [trip["id"]],
+        },
+        headers=headers,
+    )
+    assert invalid.status_code == 400
+
+    blocked = client.patch(f"/v1/pois/{place['id']}", json={"category": "sight"}, headers=headers)
+    assert blocked.status_code == 400
+    cleared = client.patch(f"/v1/pois/{child['id']}", json={"parent_id": None}, headers=headers)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["parent_id"] is None
+
+
+def test_itinerary_kind_end_time_and_clearing(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    place = _poi(headers, trip, name="Rom", category="place")
+    poi = client.post(
+        "/v1/pois",
+        json={
+            "name": "Colosseum",
+            "category": "sight",
+            "country": "IT",
+            "city": "Rom",
+            "parent_id": place["id"],
+            "trip_ids": [trip["id"]],
+        },
+        headers=headers,
+    ).json()
+    resp = client.post(
+        f"/v1/trips/{trip['id']}/itinerary",
+        json={
+            "date": "2026-07-02",
+            "time": "10:00",
+            "end_time": "11:30",
+            "title": "Colosseum",
+            "kind": "optional",
+            "ref_type": "poi",
+            "ref_id": poi["id"],
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    item = resp.json()
+    assert item["kind"] == "optional"
+    assert item["end_time"] == "11:30"
+
+    invalid = client.patch(
+        f"/v1/itinerary/{item['id']}", json={"end_time": "09:00"}, headers=headers
+    )
+    assert invalid.status_code == 400
+    cleared = client.patch(
+        f"/v1/itinerary/{item['id']}",
+        json={"kind": "item", "end_time": None, "notes": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["end_time"] is None
+    assert cleared.json()["kind"] == "item"
+
+
+def test_delete_poi_detaches_children_and_itinerary_refs(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    place = _poi(headers, trip, name="Rom", category="place")
+    child = client.post(
+        "/v1/pois",
+        json={
+            "name": "Colosseum",
+            "category": "sight",
+            "country": "IT",
+            "city": "Rom",
+            "parent_id": place["id"],
+            "trip_ids": [trip["id"]],
+        },
+        headers=headers,
+    ).json()
+    item = client.post(
+        f"/v1/trips/{trip['id']}/itinerary",
+        json={"date": "2026-07-02", "title": "Colosseum", "ref_type": "poi", "ref_id": child["id"]},
+        headers=headers,
+    ).json()
+
+    assert client.delete(f"/v1/pois/{place['id']}", headers=headers).status_code == 204
+    assert client.get(f"/v1/pois/{child['id']}", headers=headers).json()["parent_id"] is None
+    assert client.delete(f"/v1/pois/{child['id']}", headers=headers).status_code == 204
+    remaining = client.get(f"/v1/trips/{trip['id']}/itinerary", headers=headers).json()
+    assert all(entry["id"] != item["id"] for entry in remaining)
+
+
+def test_itinerary_write_validates_time_format(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    resp = client.post(
+        f"/v1/trips/{trip['id']}/itinerary",
+        json={"date": "2026-07-02", "time": "9:00", "title": "Invalid"},
+        headers=headers,
+    )
+    assert resp.status_code == 422
+
+
+def test_itinerary_response_reads_legacy_time_format(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    fake_db.docs["itinerary_item:legacy"] = {
+        "_id": "itinerary_item:legacy",
+        "type": "itinerary_item",
+        "instance_id": "default",
+        "trip_id": trip["id"],
+        "date": "2026-07-02",
+        "time": "9:00",
+        "title": "Legacy",
+    }
+    resp = client.get(f"/v1/trips/{trip['id']}/itinerary", headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()[0]["time"] == "9:00"
+
+
+def test_note_placeholder_cannot_reference_poi(fake_db, monkeypatch):
+    headers, trip = _setup(fake_db, monkeypatch)
+    poi = _poi(headers, trip)
+    resp = client.post(
+        f"/v1/trips/{trip['id']}/itinerary",
+        json={
+            "date": "2026-07-02",
+            "title": "Notiz",
+            "kind": "note",
+            "ref_type": "poi",
+            "ref_id": poi["id"],
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 400
